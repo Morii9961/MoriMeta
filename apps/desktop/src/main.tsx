@@ -16,6 +16,8 @@ import { applyDensity } from './app/uiPrefs'
 
 document.documentElement.lang = useApp.getState().lang === 'zh' ? 'zh-CN' : 'en'
 applyDensity(useApp.getState().prefs)
+// development only: screens in a known state from the URL (dev/scenes.ts)
+if (import.meta.env.DEV) void import('./dev/scenes')
 
 // no browser context menu or reload shortcuts: this is an app window
 window.addEventListener('contextmenu', (e) => {
