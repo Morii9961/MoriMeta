@@ -81,6 +81,8 @@
 
 /* SCREEN_SPEC 1#columns, 1#sort, 1#filters */
 .mth { position: relative; }
+/* the frozen header cells must stay sticky: .mth's position:relative came later in the file and shifted the name header 64 px right of its cells */
+.mth.frozen { position: sticky; }
 .col-resize { position: absolute; top: 0; right: -3px; width: 7px; height: 100%; cursor: col-resize; z-index: 1; }
 .col-resize:hover { background: var(--accent-line); opacity: 0.5; }
 .group-mark { font-size: 11px; color: var(--text-primary); }

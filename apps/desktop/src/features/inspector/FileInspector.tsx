@@ -227,7 +227,7 @@ export function FileInspector({ id, mode = 'fields' }: { id: number; mode?: 'fie
             {(index + 1).toLocaleString()} / {assets.length.toLocaleString()}
           </span>
         </div>
-        <div className="insp-path code secondary ellipsis selectable" title={asset.path}>
+        <div className="insp-path secondary ellipsis selectable" title={asset.path}>
           {asset.folder}
         </div>
         <div className="segmented small insp-layers" role="tablist">

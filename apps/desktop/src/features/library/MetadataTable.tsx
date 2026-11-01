@@ -15,7 +15,7 @@ import { rowHeight } from '../../app/uiPrefs'
 import { PopupMenu } from '../../components/PopupMenu'
 
 const GROUP_ROW = 24
-const FLAGS_W = 64
+const FLAGS_W = 96
 
 function cellText(t: T, key: string, v: string | null | undefined): { text: string; cls: string } {
   if (v === undefined) return { text: '…', cls: 'faint' }

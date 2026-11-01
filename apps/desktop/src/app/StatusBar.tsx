@@ -60,7 +60,7 @@ export function StatusBar() {
         ) : (
           <>
             <span className="secondary">{t('status.backup')}</span>
-            <span className="code ellipsis status-path">{b.root}</span>
+            <span className="mono ellipsis status-path">{b.root}</span>
             {b.free !== null && <span className="mono secondary">{t('status.free', { size: sizeText(b.free) })}</span>}
           </>
         )}
