@@ -4,7 +4,7 @@
 
 import { useApp } from '../state/store'
 import { useT } from '../i18n'
-import { backToEdit, cancelPlanning } from './actions'
+import { cancelPlanning } from './actions'
 
 export function Banner() {
   const t = useT()
@@ -36,10 +36,6 @@ export function Banner() {
           {p.title} · v{p.version}
         </span>
         <b>{t('banner.nothing_written_disk')}</b>
-        <div className="banner-spacer" />
-        <button className="btn small" onClick={backToEdit}>
-          {t('preview.back_to_edit')} <span className="mono faint">Esc</span>
-        </button>
       </div>
     )
   }

@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Session summary (SCREEN_SPEC 1#default): where edits are written, Needs attention (each with
-// an action), recent operations.
+// Session panel (SCREEN_SPEC 1#default, now its own tab in the right dock): where edits are
+// written, Needs attention (each with an action), recent operations. The attention counts are read
+// once by useSessionAttention() and also carried on the tab, so a folded or hidden Session still
+// says how many things need attention.
 
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../../ipc'
 import type { Attention, OpSummary } from '../../ipc/types'
+import { useDock } from '../../app/dockState'
 import { useApp } from '../../state/store'
 import { useT, type MessageKey } from '../../i18n'
 
@@ -24,14 +27,41 @@ const ATTENTION: { key: keyof Attention; label: MessageKey; tone: 'warn' | 'erro
   { key: 'long_paths', label: 'att.long_paths', tone: 'neutral' },
 ]
 
+/** The categories that have files, and whether any of them is an error. */
+export function attentionSummary(att: Attention | null): { n: number; error: boolean } {
+  if (!att) return { n: 0, error: false }
+  const present = ATTENTION.filter((a) => att[a.key].length > 0)
+  return { n: present.length, error: present.some((a) => a.tone === 'error') }
+}
+
+/** "Needs attention" reads every file once more: only when the Session is fully read. */
+export function useSessionAttention(): void {
+  const assets = useApp((s) => s.assets)
+  const scan = useApp((s) => s.scan)
+  const setAtt = useDock((w) => w.setAttention)
+  useEffect(() => {
+    if (scan.running || assets.length === 0) {
+      setAtt(null)
+      return
+    }
+    let alive = true
+    api
+      .attention(assets.map((a) => a.id))
+      .then((a) => alive && setAtt(a))
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [assets, scan.running, setAtt])
+}
+
 export function SessionSummary() {
   const t = useT()
   const assets = useApp((s) => s.assets)
   const rows = useApp((s) => s.rows)
-  const scan = useApp((s) => s.scan)
   const select = useApp((s) => s.select)
   const setModule = useApp((s) => s.setModule)
-  const [att, setAtt] = useState<Attention | null>(null)
+  const att = useDock((w) => w.attention)
   const [recent, setRecent] = useState<OpSummary[]>([])
 
   const targets = useMemo(() => {
@@ -46,22 +76,6 @@ export function SessionSummary() {
     return c
   }, [assets, rows])
 
-  // "Needs attention" reads every file once more: only when the Session is fully read
-  useEffect(() => {
-    if (scan.running || assets.length === 0) {
-      setAtt(null)
-      return
-    }
-    let alive = true
-    api
-      .attention(assets.map((a) => a.id))
-      .then((a) => alive && setAtt(a))
-      .catch(() => {})
-    return () => {
-      alive = false
-    }
-  }, [assets, scan.running])
-
   useEffect(() => {
     api
       .historyList(0)
@@ -74,20 +88,20 @@ export function SessionSummary() {
       <div className="insp-section">
         <div className="section-label">{t('summary.title')}</div>
         <div className="summary-lead">
-          <span className="mono strong count-big">{assets.length}</span> <span>{t('summary.files_in_session')}</span>
+          <span className="mono strong count-big">{assets.length.toLocaleString()}</span> <span>{t('summary.files_in_session')}</span>
         </div>
       </div>
       <div className="insp-section">
         <div className="section-label">{t('summary.where')}</div>
         <div className="kv">
           <span>{t('writes.in_file')}</span>
-          <span className="mono">{targets.in_file}</span>
+          <span className="mono">{targets.in_file.toLocaleString()}</span>
           <span>{t('writes.sidecar')}</span>
-          <span className="mono">{targets.sidecar}</span>
+          <span className="mono">{targets.sidecar.toLocaleString()}</span>
           <span>{t('writes.new_sidecar')}</span>
-          <span className="mono">{targets.new_sidecar}</span>
+          <span className="mono">{targets.new_sidecar.toLocaleString()}</span>
           <span>{t('writes.read_only')}</span>
-          <span className="mono faint">{targets.read_only}</span>
+          <span className="mono faint">{targets.read_only.toLocaleString()}</span>
         </div>
         <p className="note">{t('summary.where_note')}</p>
       </div>
@@ -107,7 +121,7 @@ export function SessionSummary() {
                   {a.tone === 'error' ? '×' : a.tone === 'warn' ? '!' : 'i'}
                 </span>
                 <span>{t(a.label)}</span>
-                <span className="mono">{att[a.key].length}</span>
+                <span className="mono">{att[a.key].length.toLocaleString()}</span>
                 <button className="link" onClick={() => select(att[a.key], att[a.key][0], att[a.key][0])}>
                   {t('common.select')}
                 </button>

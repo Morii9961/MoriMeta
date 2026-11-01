@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// AppShell (DESIGN.md §3, DESIGN_SYSTEM AppShell): menu bar, toolbar, optional banner, sidebar |
-// primary pane | inspector, optional action bar, status bar.
+// AppShell (direction 06): menu bar, app bar, path bar (Library), optional banner, panel columns |
+// primary pane, optional action bar, status bar.
 
 import { useEffect } from 'react'
 import { api, errorText } from '../ipc'
@@ -11,6 +11,7 @@ import { MenuBar } from './MenuBar'
 import { Toolbar } from './Toolbar'
 import { StatusBar } from './StatusBar'
 import { Banner } from './Banner'
+import { PathBar } from './PathBar'
 import { Notices } from './Notices'
 import { LibraryView } from '../features/library/LibraryView'
 import { PreviewView } from '../features/preview/PreviewView'
@@ -101,10 +102,12 @@ export function App() {
   else if (module === 'rules') body = <RulesView />
   else body = <LibraryView />
 
+  const showPath = !settingsOpen && !operation && !preview && stage.kind !== 'clean' && module === 'library'
   return (
     <div className="shell">
       <MenuBar />
       <Toolbar />
+      {info && showPath && <PathBar />}
       <Banner />
       <div className="shell-body">{info ? body : <div className="shell-loading muted">{t('app.starting')}</div>}</div>
       <StatusBar />

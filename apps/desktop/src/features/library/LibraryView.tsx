@@ -27,7 +27,6 @@ export function LibraryView() {
   const timeToolsOpen = useApp((s) => s.timeToolsOpen)
   const assets = useApp((s) => s.assets)
   const scan = useApp((s) => s.scan)
-  const selection = useApp((s) => s.selection)
   const search = useApp((s) => s.search)
   const facets = useApp((s) => s.facets)
   const clearFacets = useApp((s) => s.clearFacets)
@@ -63,12 +62,8 @@ export function LibraryView() {
       )}
       <div className="pane-primary">
         <div className="table-toolbar">
-          <span className="mono strong">
-            {filtered
-              ? t('table.count_filtered', { shown: visible.length, n: assets.length })
-              : t('table.count', { n: assets.length })}
-          </span>
-          {selection.size > 0 && <span className="mono secondary">· {t('table.selected', { n: selection.size })}</span>}
+          {/* the totals and the selection are in the status bar; here only what a filter hides */}
+          {filtered && <span className="mono strong">{t('table.count_filtered', { shown: visible.length.toLocaleString(), n: assets.length.toLocaleString() })}</span>}
           {filtered && (
             <button className="link" onClick={clearAll}>
               {t('table.clear_filter')}
@@ -83,7 +78,6 @@ export function LibraryView() {
             </span>
           )}
           <div className="toolbar-spacer" />
-          <span className="faint">{t('table.hint')}</span>
           {assets.length > 0 && (
             <>
               <button className="btn small plain" onClick={() => useApp.setState({ addingCondition: true })}>

@@ -145,7 +145,8 @@ function FieldBlock({ f, t, id }: { f: FieldView; t: T; id?: number }) {
   )
 }
 
-export function FileInspector({ id }: { id: number }) {
+/** mode `fields`: the sections (the "Inspect" tab); mode `tags`: the raw tags only (the "Tag detail" tab). */
+export function FileInspector({ id, mode = 'fields' }: { id: number; mode?: 'fields' | 'tags' }) {
   const t = useT()
   const bt = useBT()
   const assets = useApp((s) => s.assets)
@@ -155,7 +156,8 @@ export function FileInspector({ id }: { id: number }) {
   const [detail, setDetail] = useState<AssetDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [layer, setLayer] = useState<Layer>('effective')
-  const [section, setSection] = useState<Section>(asset?.writable === false ? 'capture' : 'edit')
+  const [sectionState, setSection] = useState<Section>(asset?.writable === false ? 'capture' : 'edit')
+  const section: Section = mode === 'tags' ? 'advanced' : sectionState
   const [filter, setFilter] = useState('')
   const [group, setGroup] = useState('')
   const [showSerial, setShowSerial] = useState(false)
@@ -222,10 +224,10 @@ export function FileInspector({ id }: { id: number }) {
           <span className="faint">·</span>
           <span>{writesTo ? t(`writes.${writesTo}` as MessageKey) : '…'}</span>
           <span className="mono faint insp-pos">
-            {index + 1} / {assets.length}
+            {(index + 1).toLocaleString()} / {assets.length.toLocaleString()}
           </span>
         </div>
-        <div className="insp-path mono faint ellipsis selectable" title={asset.path}>
+        <div className="insp-path code secondary ellipsis selectable" title={asset.path}>
           {asset.folder}
         </div>
         <div className="segmented small insp-layers" role="tablist">
@@ -241,13 +243,15 @@ export function FileInspector({ id }: { id: number }) {
           ))}
         </div>
       </div>
-      <div className="section-strip" role="tablist">
-        {SECTIONS.filter((s) => s.key !== 'edit' || asset.writable).map((s) => (
-          <button key={s.key} role="tab" aria-selected={section === s.key} className={section === s.key ? 'on' : ''} onClick={() => setSection(s.key)}>
-            {t(s.label)}
-          </button>
-        ))}
-      </div>
+      {mode === 'fields' && (
+        <div className="section-strip" role="tablist">
+          {SECTIONS.filter((s) => s.key !== 'advanced' && (s.key !== 'edit' || asset.writable)).map((s) => (
+            <button key={s.key} role="tab" aria-selected={section === s.key} className={section === s.key ? 'on' : ''} onClick={() => setSection(s.key)}>
+              {t(s.label)}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="pane-scroll insp">
         {error && (
           <div className="tone error insp-error">

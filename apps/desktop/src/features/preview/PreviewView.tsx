@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Preview / Diff (SCREEN_SPEC §7): sidebar (Show changes · Edits in plan · Write targets ·
-// Excluded) | summary strip + DiffTable (By file / By change) | Checks / File detail; action bar
-// with the review checklist and Apply. Every exclusion makes a new Plan version.
+// Preview / Diff (SCREEN_SPEC §7), direction 06: left column [Changes | Edits] over [Write targets |
+// Excluded] | summary line + DiffTable (By file / By change) | one group [Checks | File detail];
+// action bar with the review checklist and Apply. Every exclusion makes a new Plan version.
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, errorText } from '../../ipc'
@@ -12,6 +12,7 @@ import { apply, backToEdit, discardPlan, planAgain } from '../../app/actions'
 import { counts, GLYPH, GLYPH_CLASS, KINDS, kindsOf, REVIEW, type Kind } from './model'
 import { DiffTable } from './DiffTable'
 import { ConfirmApply } from './ConfirmApply'
+import { DockGroup, type DockTab } from '../../app/Dock'
 import './preview.css'
 
 const KIND_LABEL: Record<Kind, MessageKey> = {
@@ -148,126 +149,181 @@ export function PreviewView() {
   const focusedEntry = entries?.find((e) => e.seq === focus) ?? null
   const fieldCount = new Map(plan.field_counts)
 
+  const sideKv = (rows: [string, number][]) => (
+    <div className="kv side-kv">
+      {rows.map(([k, n]) => (
+        <span key={k} style={{ display: 'contents' }}>
+          <span>{k}</span>
+          <span className="mono">{n.toLocaleString()}</span>
+        </span>
+      ))}
+    </div>
+  )
+  const offEdits = plan.excluded_fields.length
+  const changesTab: DockTab = {
+    id: 'changes',
+    label: t('panel.changes'),
+    content: (
+      <div className="pane-scroll">
+        <div className="side-group">
+          <div className="side-group-header">
+            <span className="section-label">{t('preview.show_changes')}</span>
+            {filter !== 'all' ? (
+              <button className="link side-clear" onClick={() => onFilter('all')}>
+                {t('preview.all')}
+              </button>
+            ) : null}
+          </div>
+          {KINDS.map((k, i) => {
+            const n = c?.[k] ?? 0
+            const review = REVIEW.includes(k) && n > 0
+            return (
+              <button key={k} className={`kind-row${filter === k ? ' on' : ''}`} onClick={() => onFilter(filter === k ? 'all' : k)} disabled={n === 0} title={`${i + 1}`}>
+                <span className={`kind-glyph mono ${GLYPH_CLASS[k]}`}>{GLYPH[k]}</span>
+                <span>{t(KIND_LABEL[k])}</span>
+                <span className="mono secondary">{n.toLocaleString()}</span>
+                <span
+                  className={`review-mark${review ? (reviewed.has(k) ? ' done' : '') : ' none'}`}
+                  title={review ? t(reviewed.has(k) ? 'preview.reviewed' : 'preview.not_reviewed') : undefined}
+                >
+                  {review ? (reviewed.has(k) ? '✓' : '○') : ''}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      </div>
+    ),
+  }
+  const editsTab: DockTab = {
+    id: 'edits',
+    label: t('panel.edits'),
+    badge: offEdits > 0 ? { text: t('panel.n_off', { n: offEdits }), tone: 'warn', title: t('preview.edits_in_plan') } : undefined,
+    content: (
+      <div className="pane-scroll">
+        <div className="side-group">
+          <div className="side-group-header">
+            <span className="section-label">{t('preview.edits_in_plan')}</span>
+          </div>
+          {plan.fields.map((f) => {
+            const off = plan.excluded_fields.includes(f)
+            return (
+              <label key={f} className="facet-row">
+                <input
+                  type="checkbox"
+                  className="checkbox"
+                  checked={!off}
+                  disabled={busy || plan.kind === 'undo'}
+                  onChange={() => run(() => api.planExcludeField(plan.id, plan.version, null, f, !off))}
+                />
+                <span className={off ? 'secondary' : ''} style={off ? { textDecoration: 'line-through' } : undefined}>
+                  {off ? '↺ ' : ''}
+                  {fieldLabel(t, f)}
+                </span>
+                <span className="mono secondary count">{(fieldCount.get(f) ?? 0).toLocaleString()}</span>
+              </label>
+            )
+          })}
+          {plan.fields.length === 0 && <div className="side-empty muted">—</div>}
+        </div>
+      </div>
+    ),
+  }
+  const targetsTab: DockTab = {
+    id: 'targets',
+    label: t('preview.write_targets'),
+    content: (
+      <div className="pane-scroll">
+        <div className="side-group">
+          {sideKv([
+            [t('writes.in_file'), plan.summary.targets.in_file],
+            [t('writes.sidecar'), plan.summary.targets.sidecar],
+            [t('writes.new_sidecar'), plan.summary.targets.new_sidecar],
+          ])}
+          <p className="note side-note">{t('summary.where_note')}</p>
+        </div>
+      </div>
+    ),
+  }
+  const excludedN = plan.summary.excluded + offEdits
+  const excludedTab: DockTab = {
+    id: 'excluded',
+    label: t('preview.excluded'),
+    badge: excludedN > 0 ? { text: `↺ ${excludedN.toLocaleString()}`, title: t('preview.excluded') } : undefined,
+    content: (
+      <div className="pane-scroll">
+        <div className="side-group">
+          {sideKv([
+            [t('preview.excluded_files'), plan.summary.excluded],
+            [t('preview.excluded_edits'), offEdits],
+          ])}
+          {(plan.summary.excluded > 0 || (c?.excluded ?? 0) > 0) && entries && (
+            <button
+              className="btn small side-restore"
+              disabled={busy || plan.kind === 'undo'}
+              onClick={() =>
+                run(async () => {
+                  let p = plan
+                  const files = entries.filter((e) => e.excluded).map((e) => e.seq)
+                  if (files.length) p = await api.planExclude(p.id, p.version, files, false)
+                  for (const f of p.fields) {
+                    p = await api.planExcludeField(p.id, p.version, null, f, false)
+                  }
+                  return p
+                })
+              }
+            >
+              {t('preview.restore_all')}
+            </button>
+          )}
+        </div>
+      </div>
+    ),
+  }
+  const failing = preflight
+    ? [preflight.backup, preflight.space, preflight.exiftool].filter(Boolean).length + (preflight.rescan.length > 0 ? 1 : 0)
+    : 0
+  const checksTab: DockTab = {
+    id: 'checks',
+    label: t('preview.checks'),
+    badge: !preflight
+      ? undefined
+      : failing > 0
+        ? { text: `× ${t('panel.failed_n', { n: failing })}`, tone: 'error', title: t('preview.preflight') }
+        : { text: `✓ ${t('panel.passed')}`, tone: 'ok', title: t('preview.preflight') },
+    content: (
+      <div className="pane-scroll insp">
+        <Checks preflight={preflight} plan={plan} />
+      </div>
+    ),
+  }
+  const detailTab: DockTab = {
+    id: 'detail',
+    label: t('preview.file_detail'),
+    content: (
+      <div className="pane-scroll insp">
+        <FileDetail entry={focusedEntry} />
+      </div>
+    ),
+  }
+
   return (
     <div className="preview" tabIndex={-1} onKeyDown={onKey} autoFocus>
       <div className="preview-body">
-        <nav className="pane-sidebar" aria-label={t('preview.sidebar')}>
-          <div className="side-group">
-            <div className="side-group-header">
-              <span className="section-label">{t('preview.show_changes')}</span>
-              {filter !== 'all' ? (
-                <button className="link side-clear" onClick={() => onFilter('all')}>
-                  {t('preview.all')}
-                </button>
-              ) : (
-                <span className="faint side-any">{t('preview.all')}</span>
-              )}
-            </div>
-            {KINDS.map((k, i) => {
-              const n = c?.[k] ?? 0
-              const review = REVIEW.includes(k) && n > 0
-              return (
-                <button
-                  key={k}
-                  className={`kind-row${filter === k ? ' on' : ''}`}
-                  onClick={() => onFilter(filter === k ? 'all' : k)}
-                  disabled={n === 0}
-                  title={`${i + 1}`}
-                >
-                  <span className={`kind-glyph mono ${GLYPH_CLASS[k]}`}>{GLYPH[k]}</span>
-                  <span>{t(KIND_LABEL[k])}</span>
-                  <span className="mono faint">{n}</span>
-                  <span className={`review-mark${review ? (reviewed.has(k) ? ' done' : '') : ' none'}`}>
-                    {review ? (reviewed.has(k) ? '✓' : '○') : ''}
-                  </span>
-                </button>
-              )
-            })}
-          </div>
-          <div className="side-group">
-            <div className="side-group-header">
-              <span className="section-label">{t('preview.edits_in_plan')}</span>
-            </div>
-            {plan.fields.map((f) => {
-              const off = plan.excluded_fields.includes(f)
-              return (
-                <label key={f} className="facet-row">
-                  <input
-                    type="checkbox"
-                    className="checkbox"
-                    checked={!off}
-                    disabled={busy || plan.kind === 'undo'}
-                    onChange={() => run(() => api.planExcludeField(plan.id, plan.version, null, f, !off))}
-                  />
-                  <span className={off ? 'faint' : ''} style={off ? { textDecoration: 'line-through' } : undefined}>
-                    {fieldLabel(t, f)}
-                  </span>
-                  <span className="mono faint count">{fieldCount.get(f) ?? 0}</span>
-                </label>
-              )
-            })}
-            {plan.fields.length === 0 && <div className="side-empty muted">—</div>}
-          </div>
-          <div className="side-group">
-            <div className="side-group-header">
-              <span className="section-label">{t('preview.write_targets')}</span>
-            </div>
-            <div className="kv side-kv">
-              <span>{t('writes.in_file')}</span>
-              <span className="mono">{plan.summary.targets.in_file}</span>
-              <span>{t('writes.sidecar')}</span>
-              <span className="mono">{plan.summary.targets.sidecar}</span>
-              <span>{t('writes.new_sidecar')}</span>
-              <span className="mono">{plan.summary.targets.new_sidecar}</span>
-            </div>
-          </div>
-          <div className="side-group">
-            <div className="side-group-header">
-              <span className="section-label">{t('preview.excluded')}</span>
-            </div>
-            <div className="side-kv kv">
-              <span>{t('preview.excluded_files')}</span>
-              <span className="mono">{plan.summary.excluded}</span>
-              <span>{t('preview.excluded_edits')}</span>
-              <span className="mono">{plan.excluded_fields.length}</span>
-            </div>
-            {(plan.summary.excluded > 0 || (c?.excluded ?? 0) > 0) && entries && (
-              <button
-                className="link side-restore"
-                disabled={busy || plan.kind === 'undo'}
-                onClick={() =>
-                  run(async () => {
-                    let p = plan
-                    const files = entries.filter((e) => e.excluded).map((e) => e.seq)
-                    if (files.length) p = await api.planExclude(p.id, p.version, files, false)
-                    for (const f of p.fields) {
-                      p = await api.planExcludeField(p.id, p.version, null, f, false)
-                    }
-                    return p
-                  })
-                }
-              >
-                {t('preview.restore_all')}
-              </button>
-            )}
-          </div>
+        <nav className="dock-col left" aria-label={t('preview.sidebar')}>
+          <DockGroup label={t('panel.changes')} grow={6} tabs={[changesTab, editsTab]} />
+          <DockGroup label={t('preview.write_targets')} grow={4} tabs={[targetsTab, excludedTab]} />
         </nav>
         <div className="pane-primary">
           <div className="summary-strip">
-            <span className="mono strong">{t('preview.files', { n: plan.summary.files })}</span>
+            <span className="mono strong">{t('preview.files', { n: plan.summary.files.toLocaleString() })}</span>
             <span className="mono">
-              {plan.kind === 'undo' ? t('preview.to_restore', { n: plan.summary.ready }) : t('preview.changes', { n: plan.summary.changes })}
+              {plan.kind === 'undo'
+                ? t('preview.to_restore', { n: plan.summary.ready.toLocaleString() })
+                : t('preview.changes', { n: plan.summary.changes.toLocaleString() })}
             </span>
-            {(['add', 'modify', 'remove', 'warning', 'unsupported'] as Kind[]).map((k) =>
-              c && c[k] > 0 ? (
-                <span key={k} className={`mono ${GLYPH_CLASS[k]}`}>
-                  {GLYPH[k]}
-                  {c[k]}
-                </span>
-              ) : null,
-            )}
             <div className="toolbar-spacer" />
-            <div className="segmented small" role="tablist">
+            <div className="segmented small" role="tablist" aria-label={t('preview.view')}>
               <button aria-pressed={view === 'file'} onClick={() => setView('file')}>
                 {t('preview.by_file')}
               </button>
@@ -296,34 +352,26 @@ export function PreviewView() {
             />
           )}
         </div>
-        <aside className="pane-inspector">
-          <div className="segmented small pane-tabs">
-            <button aria-pressed={pane === 'checks'} onClick={() => setPane('checks')}>
-              {t('preview.checks')}
-            </button>
-            <button aria-pressed={pane === 'detail'} onClick={() => setPane('detail')}>
-              {t('preview.file_detail')}
-            </button>
-          </div>
-          <div className="pane-scroll insp">
-            {pane === 'checks' ? (
-              <Checks preflight={preflight} plan={plan} />
-            ) : (
-              <FileDetail entry={focusedEntry} />
-            )}
-          </div>
+        <aside className="dock-col right" aria-label={t('preview.checks')}>
+          <DockGroup label={t('preview.checks')} value={pane} onValue={(v) => setPane(v as 'checks' | 'detail')} tabs={[checksTab, detailTab]} />
         </aside>
       </div>
       <div className="action-bar">
-        <span className="secondary">{t('preview.review_before')}</span>
-        {needReview.length === 0 && <span className="faint">{t('preview.nothing_to_review')}</span>}
+        <span className="secondary action-label">{t('preview.review_before')}</span>
+        {needReview.length === 0 && <span className="secondary">{t('preview.nothing_to_review')}</span>}
         {needReview.map((k) => (
           <button key={k} className={`review-item${reviewed.has(k) ? ' done' : ''}`} onClick={() => onFilter(k)}>
-            <span>{reviewed.has(k) ? '✓' : '○'}</span> {t(KIND_LABEL[k])} <span className="mono">{c?.[k]}</span>
+            <span>{reviewed.has(k) ? '✓' : '○'}</span> {t(KIND_LABEL[k])} <span className="mono">{(c?.[k] ?? 0).toLocaleString()}</span>
           </button>
         ))}
-        <div className="toolbar-spacer" />
-        {blocked && <span className="action-note">{blocked}</span>}
+        <div className="action-reason">
+          {blocked && (
+            <span className={`action-note${preflight && !pfOk ? ' blocked' : ''}`} title={blocked}>
+              {preflight && !pfOk ? <span className="glyph-fail">× </span> : null}
+              {blocked}
+            </span>
+          )}
+        </div>
         {(preflight?.rescan.length ?? 0) > 0 && (
           <button className="btn accent" onClick={() => planAgain(stage.kind === 'preview' ? stage.origin : 'edit', plan)}>
             {t('preview.plan_again')}
@@ -333,12 +381,10 @@ export function PreviewView() {
           {t('preview.discard')}
         </button>
         <button className="btn" onClick={backToEdit}>
-          {t('preview.back_to_edit')} <span className="mono faint">Esc</span>
+          {t('preview.back_to_edit')} <span className="mono secondary">Esc</span>
         </button>
         <button className={`btn ${canApply ? 'primary' : ''}`} disabled={!canApply} onClick={doApply}>
-          {plan.kind === 'undo'
-            ? t('preview.apply_undo', { n: plan.summary.ready })
-            : t('preview.apply', { n: plan.summary.changes })}
+          {plan.kind === 'undo' ? t('preview.apply_undo', { n: plan.summary.ready }) : t('preview.apply', { n: plan.summary.changes })}
           …
         </button>
       </div>
@@ -406,7 +452,7 @@ function FileDetail({ entry }: { entry: PlanEntry | null }) {
         <div className="mono strong ellipsis" title={entry.path}>
           {entry.name}
         </div>
-        <div className="mono faint ellipsis selectable" title={entry.path}>
+        <div className="code secondary ellipsis selectable" title={entry.path}>
           {entry.path}
         </div>
         <div className="secondary">{t(`writes.${entry.target}` as MessageKey)}</div>
@@ -423,10 +469,10 @@ function FileDetail({ entry }: { entry: PlanEntry | null }) {
           {ops.map((o, i) => (
             <div key={i} className="tag-op">
               <span className={`mono ${o.op === 'delete' ? 'glyph-rem' : 'glyph-mod'}`}>{o.op === 'delete' ? '−' : '~'}</span>
-              <span className="mono ellipsis" title={'tag' in o ? o.tag : 'Photoshop:IPTCDigest'}>
+              <span className="code ellipsis" title={'tag' in o ? o.tag : 'Photoshop:IPTCDigest'}>
                 {'tag' in o ? o.tag : 'Photoshop:IPTCDigest'}
               </span>
-              <span className="mono ellipsis selectable" title={o.op === 'set' ? o.values.join('; ') : ''}>
+              <span className="code ellipsis selectable" title={o.op === 'set' ? o.values.join('; ') : ''}>
                 {o.op === 'set' ? o.values.join('; ') : o.op === 'delete' ? t('preview.deleted') : t('preview.updated')}
               </span>
             </div>
