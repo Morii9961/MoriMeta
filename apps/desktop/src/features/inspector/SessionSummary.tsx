@@ -139,7 +139,7 @@ export function SessionSummary() {
             <div key={o.id} className="recent-row" title={o.id}>
               <span className={o.status === 'completed' ? 'glyph-ok' : 'glyph-warn'}>{o.status === 'completed' ? '✓' : '!'}</span>
               <span className="ellipsis">{o.title}</span>
-              <span className="mono faint">{new Date(o.created_ms).toLocaleTimeString()}</span>
+              <span className="mono faint">{new Date(o.created_ms).toLocaleTimeString(undefined, { hourCycle: 'h23' })}</span>
             </div>
           ))
         )}

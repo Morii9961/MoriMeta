@@ -65,7 +65,7 @@ export function BackupsPanel() {
             <thead><tr><th>{t('backup.select')}</th><th>{t('backup.operation')}</th><th>{t('backup.size')}</th><th>{t('backup.protection')}</th><th>{t('backup.retention')}</th></tr></thead>
             <tbody>{usage.ops.map((o) => (
               <tr key={o.op_id}>
-                <td><input type="checkbox" aria-label={t('backup.select_op', { title: o.title })} checked={selected.has(o.op_id)} disabled={busy || o.pruned || o.protection === 'unfinished'} onChange={(e) => {
+                <td><input type="checkbox" className="checkbox" aria-label={t('backup.select_op', { title: o.title })} checked={selected.has(o.op_id)} disabled={busy || o.pruned || o.protection === 'unfinished'} onChange={(e) => {
                   const checked = e.target.checked
                   setSelected((old) => { const next = new Set(old); if (checked) next.add(o.op_id); else next.delete(o.op_id); return next })
                 }} /></td>
@@ -94,7 +94,7 @@ export function BackupsPanel() {
           <p>{t('backup.consequence')}</p>
           {preview.operations.some((o) => o.keep || o.protection === 'recent') && <p className="tone warn">{t('backup.override')}</p>}
           <ul className="set-prune-list">{preview.operations.map((o) => <li key={o.op_id}>{o.title} <span className="mono muted">{sizeText(o.bytes)}</span></li>)}</ul>
-          <label className="check-row"><input type="checkbox" checked={ack} disabled={busy} onChange={(e) => setAck(e.target.checked)} />{t('backup.ack')}</label>
+          <label className="check-row"><input type="checkbox" className="checkbox" checked={ack} disabled={busy} onChange={(e) => setAck(e.target.checked)} />{t('backup.ack')}</label>
           {error && <p role="alert" className="tone error">{bt(error)}</p>}
         </Dialog>
       )}

@@ -15,9 +15,7 @@
 .preset-main { display: flex; flex-direction: column; min-width: 0; line-height: 15px; }
 .preset-name { font-weight: 500; color: var(--text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .preset-source { font-size: 11px; }
-.tag.kind-removal { color: var(--change-rem); border-color: var(--border-control); }
-.tag.kind-time { color: var(--change-mod); border-color: var(--border-control); }
-.tag.kind-descriptive { color: var(--change-add); border-color: var(--success-border); }
+.tag.kind-removal, .tag.kind-time, .tag.kind-descriptive { color: var(--text-secondary); border-color: transparent; padding-left: 0; }
 .rule-sentence { display: grid; grid-template-columns: 22px 1fr; gap: 6px; font-size: 12px; line-height: 16px; }
 .rule-sentence.disabled { opacity: 0.42; }
 .kw-if { color: var(--text-secondary); font-size: 11px; font-weight: 600; }

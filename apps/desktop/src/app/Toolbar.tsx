@@ -32,7 +32,16 @@ export function Toolbar() {
   const blocker = previewBlocker()
   void selection // the Preview button reflects the selection too
 
-  const previewing = stage.kind === 'preview'
+  // what fills the window when it is not one of the four modules
+  const current: MessageKey | null = settingsOpen
+    ? 'menu.settings'
+    : stage.kind === 'preview'
+      ? 'toolbar.preview'
+      : stage.kind === 'applying' || stage.kind === 'done'
+        ? 'toolbar.operation'
+        : stage.kind === 'clean'
+          ? 'toolbar.clean_view'
+          : null
   return (
     <div className="toolbar" role="toolbar">
       <div className="toolbar-left">
@@ -74,12 +83,11 @@ export function Toolbar() {
           <Icon name="export" />
           <span className="btn-label narrow-hide">{t('toolbar.clean_export')}</span>
         </button>
-        {isLocked(stage) && <span className="toolbar-locked">{t('toolbar.locked')}</span>}
       </div>
       <div className="view-tabs" role="tablist" aria-label={t('module.label')}>
-        {previewing && (
+        {current && (
           <span role="tab" aria-selected="true" className="view-tab">
-            {t('toolbar.preview')}
+            {t(current)}
           </span>
         )}
         {MODULES.map((m) => (
@@ -87,7 +95,7 @@ export function Toolbar() {
             key={m.key}
             role="tab"
             className="view-tab"
-            aria-selected={!previewing && !settingsOpen && module === m.key}
+            aria-selected={!current && module === m.key}
             disabled={isLocked(stage)}
             onClick={() => setModule(m.key)}
           >

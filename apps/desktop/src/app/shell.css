@@ -50,7 +50,6 @@
 .toolbar-divider { width: 1px; height: 18px; background: var(--border-control); margin: 0 6px; }
 .toolbar-spacer { flex: 1; }
 .toolbar-search { width: 200px; height: 24px; }
-.toolbar-locked { color: var(--text-secondary); font-size: 11px; margin-left: 8px; white-space: nowrap; }
 @media (min-width: 1500px) { .toolbar-search { width: 260px; } }
 @media (max-width: 1279px) {
   .toolbar { padding: 0 4px; }

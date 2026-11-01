@@ -7,6 +7,7 @@
   width: 100%; min-height: 24px; display: grid; grid-template-columns: 14px 1fr auto 14px; gap: 8px; align-items: center;
   padding: 0 8px 0 18px; border: 0; background: transparent; text-align: left; cursor: pointer; color: var(--text-primary);
 }
+.kind-row.plain { grid-template-columns: 1fr auto; padding-left: 12px; }
 .kind-row:hover:not(:disabled) { background: var(--bg-hover); }
 .kind-row.on { background: var(--select-row); color: var(--text-strong); }
 .kind-row:disabled { color: var(--text-disabled); cursor: default; }
@@ -59,7 +60,7 @@
 .dbefore { flex: 0 1 45%; color: var(--text-secondary); text-decoration: line-through; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .darrow { flex: none; }
 .dafter { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.dbefore-plain { color: var(--text-secondary); }
+.dbefore-plain { color: var(--text-secondary); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .drow.focused .dnote, .drow.focused .dbefore, .drow.focused .secondary { color: var(--text-secondary); }
 
 .check-row { display: grid; grid-template-columns: 12px 1fr; gap: 4px 8px; align-items: baseline; }
@@ -71,6 +72,7 @@
   background: var(--bg-app); min-width: 0;
 }
 .action-bar > * { flex: none; }
+.action-bar > .toolbar-spacer { flex: 1 1 0; }
 .action-bar .action-reason { flex: 1 1 0; min-width: 0; }
 .review-item { border: 1px solid var(--border-control); background: transparent; color: var(--text-primary); border-radius: var(--radius-md); height: 22px; padding: 0 8px; cursor: pointer; white-space: nowrap; }
 .review-item:hover { background: var(--bg-hover); }

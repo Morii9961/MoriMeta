@@ -14,4 +14,5 @@
 .clean-row:hover { background: var(--bg-hover); }
 .clean-row.focused { background: var(--select-focus); box-shadow: inset 0 0 0 1px var(--accent); }
 .clean-cats { display: flex; gap: 4px; flex-wrap: wrap; min-width: 0; }
-.tag.risk { color: var(--warn-fg); border-color: var(--warn-border); }
+.tag.risk { color: var(--text-secondary); border-color: transparent; padding-left: 0; }
+.tag.risk::before { content: '! '; color: var(--conflict); }

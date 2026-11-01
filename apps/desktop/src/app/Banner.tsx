@@ -44,7 +44,9 @@ export function Banner() {
       <div className="banner b-preview" role="status">
         <span className="banner-glyph tag accent-tag">{t('banner.applying')}</span>
         <span className="mono">{stage.plan.title}</span>
-        <span className="muted">{t('banner.applying_note')}</span>
+        <span className="muted ellipsis">{t('banner.applying_note')}</span>
+        <div className="banner-spacer" />
+        <span className="muted">{t('toolbar.locked')}</span>
       </div>
     )
   }
