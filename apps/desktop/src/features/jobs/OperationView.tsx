@@ -172,7 +172,7 @@ export function OperationView() {
         {r.note && <div className="tone warn selectable">{bt(r.note)}</div>}
         {stage.plan.kinds.unsupported + stage.plan.kinds.blocked > 0 && (
           <div className="glyph-uns">
-            ⊘ {t('op.not_in_operation', { n: stage.plan.kinds.unsupported + stage.plan.kinds.blocked })}
+            ⊘ {stage.plan.kinds.unsupported + stage.plan.kinds.blocked === 1 ? t('op.not_in_operation_1') : t('op.not_in_operation', { n: stage.plan.kinds.unsupported + stage.plan.kinds.blocked })}
           </div>
         )}
         {tally.done === r.files.length && r.files.length > 0 && (

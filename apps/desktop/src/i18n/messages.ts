@@ -619,6 +619,7 @@ export const messages = {
   'op.verified': ['Re-read after writing: every value matches the preview.', '写入后已重新读取：每个值都与预览一致。'],
   'op.undo_verified': ['Every file is back as it was, checked byte for byte.', '每个文件都已恢复原样，已逐字节核对。'],
   'op.attention': ['Needs your attention · {n} files', '需要你注意 · {n} 个文件'],
+  'op.not_in_operation_1': ['1 file was not written: unsupported or skipped in the Preview, and unchanged.', '1 个文件未写入：在预览中为不支持或跳过，保持原样。'],
   'op.not_in_operation': ['{n} files were not written: unsupported or skipped in the Preview, and unchanged.', '{n} 个文件未写入：在预览中为不支持或跳过，保持原样。'],
   'op.file_safe': ['The file is unchanged.', '文件未被改动。'],
   'op.all_files': ['All files {n}', '全部文件 {n}'],

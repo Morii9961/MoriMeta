@@ -60,6 +60,7 @@
 .dbefore { flex: 0 1 45%; color: var(--text-secondary); text-decoration: line-through; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .darrow { flex: none; }
 .dafter { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.dbefore.none { text-decoration: none; }
 .dbefore-plain { color: var(--text-secondary); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .drow.focused .dnote, .drow.focused .dbefore, .drow.focused .secondary { color: var(--text-secondary); }
 

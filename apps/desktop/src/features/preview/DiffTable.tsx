@@ -41,7 +41,7 @@ function ChangeCell({ c, excluded, dim, onToggle, disabled }: { c: FieldChange; 
       <span className={`mono dglyph ${GLYPH_CLASS[k]}`}>{GLYPH[k]}</span>
       <span className="dvals">
         {c.kind !== 'add' && (
-          <span className="code dbefore" title={before}>
+          <span className={`code dbefore${before ? '' : ' none'}`} title={before}>
             {before || '—'}
           </span>
         )}
