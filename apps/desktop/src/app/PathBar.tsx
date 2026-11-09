@@ -7,7 +7,7 @@
 import { useMemo } from 'react'
 import { useApp } from '../state/store'
 import { useT } from '../i18n'
-import { COLUMNS } from '../features/library/data'
+import { columnLabel } from '../features/library/data'
 
 function commonParts(folders: string[]): string[] {
   if (folders.length === 0) return []
@@ -27,6 +27,8 @@ export function PathBar() {
   const assets = useApp((s) => s.assets)
   const sort = useApp((s) => s.sort)
   const setSort = useApp((s) => s.setSort)
+  // the shown columns, in table order (the catalog is too long for a menu)
+  const layout = useApp((s) => s.layout)
   // the parent folder of each file, from its path
   const folders = useMemo(() => [...new Set(assets.map((a) => a.path.replace(/[\\/][^\\/]*$/, '')))], [assets])
   const parts = useMemo(() => commonParts(folders), [folders])
@@ -55,9 +57,9 @@ export function PathBar() {
         <div className="pathbar-sort">
           <label htmlFor="path-sort">{t('path.sort')}</label>
           <select id="path-sort" className="input" value={key} onChange={(e) => setSort([{ key: e.target.value, dir }])}>
-            {COLUMNS.map((c) => (
-              <option key={c.key} value={c.key}>
-                {t(c.label)}
+            {[...layout.order.filter((k) => !layout.hidden.includes(k) && k !== 'flags'), ...(layout.hidden.includes(key) ? [key] : [])].map((k) => (
+              <option key={k} value={k}>
+                {columnLabel(t, k)}
               </option>
             ))}
           </select>

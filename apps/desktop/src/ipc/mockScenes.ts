@@ -78,6 +78,7 @@ export function mockRow(a: Asset, large: boolean): Row {
     lens: cloud ? null : cam[2],
     not_downloaded: cloud,
     error: broken ? 'metadata could not be read: the EXIF block ends early' : null,
+    tags: {},
   }
 }
 

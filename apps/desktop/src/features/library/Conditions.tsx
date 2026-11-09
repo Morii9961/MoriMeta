@@ -7,13 +7,12 @@
 import { useMemo, useState } from 'react'
 import { useApp } from '../../state/store'
 import { useT, type MessageKey, type T } from '../../i18n'
-import { COLUMNS } from './data'
+import { columnLabel } from './data'
 import { CONDITION_FIELDS, OPS, matches, matchesAll, needsValue, valuesOf, type Condition, type Op } from './layout'
 import { useItems } from './hooks'
 
 export function fieldName(t: T, field: string): string {
-  const c = COLUMNS.find((x) => x.key === field)
-  return c ? t(c.label) : field
+  return columnLabel(t, field)
 }
 
 export function conditionText(t: T, c: Condition): string {

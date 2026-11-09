@@ -111,9 +111,26 @@
 .popover-row .input { flex: 1; min-width: 0; }
 .popover-field { display: grid; grid-template-columns: 70px 1fr; gap: 6px; align-items: center; }
 .col-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.col-item { display: grid; grid-template-columns: 1fr auto auto auto; gap: 4px; align-items: center; height: 24px; }
+.column-chooser { width: 620px; max-width: calc(100vw - 32px); max-height: min(640px, 80vh); overflow: hidden; }
+.chooser-panes { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; min-height: 0; flex: 1; }
+.chooser-pane { display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow: auto; }
+.chooser-pane + .chooser-pane { border-left: 1px solid var(--border-control); padding-left: 14px; overflow: hidden; }
+.column-chooser .spacer { flex: 1; }
+.column-chooser .note { margin: 0; color: var(--text-muted); font-size: 11px; line-height: 15px; }
+.col-item { display: grid; grid-template-columns: 1fr auto auto; gap: 4px; align-items: center; height: 24px; }
 .col-item label { display: flex; gap: 6px; align-items: center; min-width: 0; }
 .col-item .mono { font-size: 11px; }
+.col-add { display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow: auto; flex: 1; margin: 0 -4px; padding: 0 4px; }
+.col-add-group { display: flex; flex-direction: column; }
+.col-add-head { font-size: 11px; padding: 2px 0; }
+.col-add-item {
+  display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 6px; align-items: center; height: 22px;
+  padding: 0 4px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-primary); text-align: left; cursor: pointer;
+}
+.col-add-item.tag-item { grid-template-columns: 14px minmax(0, 1.3fr) minmax(0, 1fr); }
+.col-add-item .mono { font-size: 11px; }
+.col-add-item:hover, .col-add-item:focus-visible { background: var(--bg-hover); }
+.col-add-plus { color: var(--text-secondary); text-align: center; }
 .tag { font-size: 11px; color: var(--text-secondary); border: 1px solid var(--border-control); border-radius: var(--radius-sm); padding: 0 3px; }
 .saved-row { height: 24px; }
 .saved-row .ellipsis { flex: 1; }

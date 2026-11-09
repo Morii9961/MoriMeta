@@ -129,6 +129,8 @@ pub struct RowDto {
     pub lens: Option<String>,
     pub not_downloaded: bool,
     pub error: Option<String>,
+    /// The extra tags the table asked for (`set_row_tags`), by key.
+    pub tags: std::collections::BTreeMap<String, String>,
 }
 
 impl RowDto {
@@ -163,6 +165,7 @@ impl RowDto {
             lens: r.lens.clone(),
             not_downloaded: r.not_downloaded,
             error: r.error.clone(),
+            tags: r.tags.clone(),
         }
     }
 }

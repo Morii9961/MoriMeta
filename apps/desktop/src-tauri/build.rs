@@ -10,6 +10,7 @@ const COMMANDS: &[&str] = &[
     "import_dialog",
     "scan_cancel",
     "rescan",
+    "set_row_tags",
     "session_clear",
     "asset_detail",
     "asset_preview",

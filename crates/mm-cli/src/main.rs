@@ -501,7 +501,7 @@ fn main() -> ExitCode {
                 let paths = file_paths(&mut args)?;
                 let mut all = Vec::new();
                 let mut batches = 0;
-                inspect::scan_rows(&mut eng, &paths, &plan_ctl(&g), &mut |rows| {
+                inspect::scan_rows(&mut eng, &paths, &plan_ctl(&g), &[], &mut |rows| {
                     batches += 1;
                     all.extend(rows);
                 })

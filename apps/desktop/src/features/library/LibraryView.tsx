@@ -14,7 +14,7 @@ import { TimePreview } from '../inspector/TimePreview'
 import { api } from '../../ipc'
 import { ColumnChooser } from './ColumnChooser'
 import { ConditionRow } from './Conditions'
-import { COLUMNS } from './data'
+import { columnLabel, columnOf } from './data'
 import { etaParts, scanSecondsLeft } from './scanEta'
 import './library.css'
 
@@ -43,7 +43,7 @@ export function LibraryView() {
     setSearch('')
     setConditions([])
   }
-  const groupCol = COLUMNS.find((c) => c.key === groupBy)
+  const groupCol = groupBy ? columnOf(groupBy) : undefined
   // time left: measured from when this scan started (SCREEN_SPEC 1#large)
   const scanStart = useRef<{ ms: number; done: number } | null>(null)
   if (!scan.running) scanStart.current = null
@@ -71,7 +71,7 @@ export function LibraryView() {
           )}
           {groupCol && (
             <span className="group-chip">
-              {t('cols.grouped_by', { name: t(groupCol.label) })}
+              {t('cols.grouped_by', { name: columnLabel(t, groupCol.key) })}
               <button className="btn plain tiny" aria-label={t('cols.ungroup')} onClick={() => setGroupBy(null)}>
                 ×
               </button>

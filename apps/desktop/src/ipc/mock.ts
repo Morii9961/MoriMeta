@@ -51,6 +51,45 @@ function info(): AppInfo {
 }
 let autoImported = false
 
+/** Tags the table asked for (`set_row_tags`), as the backend reads them for a scanned file. */
+let rowTags: string[] = []
+
+function mockTags(k: number, a: Asset, make: string, model: string, lens: string): Record<string, string> {
+  const all: Record<string, string> = {
+    'System:FileModifyDate': `2026:10:${String(10 + (k % 18)).padStart(2, '0')} 20:${String((k * 3) % 60).padStart(2, '0')}:00+08:00`,
+    'System:FileCreateDate': `2026:09:${String(10 + (k % 5)).padStart(2, '0')} 21:00:00+08:00`,
+    'ExifIFD:CreateDate': `2026:09:${String(10 + (k % 5)).padStart(2, '0')} 1${k % 9}:00:00`,
+    'IFD0:ModifyDate': `2026:10:17 23:${String(k % 60).padStart(2, '0')}:59`,
+    'ExifIFD:OffsetTimeOriginal': '+09:00',
+    'IFD0:Make': make,
+    'IFD0:Model': model,
+    'ExifIFD:LensModel': lens,
+    'ExifIFD:LensMake': 'NIKON',
+    'IFD0:Software': 'Adobe Photoshop Camera Raw 16.2 (Windows)',
+    'ExifIFD:FNumber': ['4.0', '5.6', '2.8', '8.0'][k % 4],
+    'ExifIFD:ExposureTime': ['1/20', '1/250', '1/1000', '1/60'][k % 4],
+    'ExifIFD:ISO': String([250, 400, 100, 3200][k % 4]),
+    'ExifIFD:ExposureCompensation': ['-1.3', '0', '+0.7', '-0.3'][k % 4],
+    'ExifIFD:FocalLength': `${24 + (k % 9) * 10}.0 mm`,
+    'ExifIFD:FocalLengthIn35mmFormat': `${24 + (k % 9) * 10} mm`,
+    'ExifIFD:ExposureProgram': k % 2 ? 'Manual' : 'Aperture-priority AE',
+    'ExifIFD:MeteringMode': k % 3 ? 'Multi-segment' : 'Spot',
+    'ExifIFD:Flash': 'No Flash',
+    'ExifIFD:WhiteBalance': 'Auto',
+    'Composite:ImageSize': a.ext === 'NEF' ? '8256x5504' : '8256x4644',
+    'Composite:Megapixels': a.ext === 'NEF' ? '45.4' : '38.3',
+    'IFD0:Orientation': 'Horizontal (normal)',
+    'XMP-xmp:Rating': String(k % 6),
+    'XMP-crs:Exposure2012': (((k % 7) - 3) / 10).toFixed(2),
+  }
+  const out: Record<string, string> = {}
+  for (const t of rowTags) {
+    const key = t.includes(':') ? t : Object.keys(all).find((x) => x.endsWith(`:${t}`))
+    if (key && all[key] !== undefined) out[t] = all[key]
+  }
+  return out
+}
+
 function makeSession(n: number) {
   const start = assets.length
   const large = n > 240
@@ -63,7 +102,10 @@ function makeSession(n: number) {
   // a large Session streams in bigger batches, like the real reader (400 files per batch)
   const step = large ? 400 : 40
   const tick = () => {
-    const batch = made.slice(done, done + step).map((a) => mockRow(a, large))
+    const batch = made.slice(done, done + step).map((a) => {
+      const r = mockRow(a, large)
+      return { ...r, tags: mockTags(a.id, a, r.make ?? '', r.model ?? '', r.lens ?? '') }
+    })
     for (const r of batch) rows.set(r.id, r)
     done += batch.length
     listener({ kind: 'rows', rows: batch })
@@ -208,6 +250,16 @@ const handlers: Record<string, (a: Record<string, unknown>) => unknown> = {
   import_dialog: (a) => makeSession(a.kind === 'folder' ? folderSize() : 12),
   scan_cancel: () => undefined,
   rescan: () => undefined,
+  set_row_tags: (a) => {
+    rowTags = a.tags as string[]
+    // the backend reads every file again; the mock fills the new tags in at once
+    const next = [...rows.values()].map((r) => {
+      const as = assets.find((x) => x.id === r.id)!
+      return { ...r, tags: mockTags(r.id, as, r.make ?? '', r.model ?? '', r.lens ?? '') }
+    })
+    for (const r of next) rows.set(r.id, r)
+    if (next.length) listener({ kind: 'rows', rows: next })
+  },
   session_clear: () => {
     assets.length = 0
     rows.clear()
@@ -225,7 +277,7 @@ const handlers: Record<string, (a: Record<string, unknown>) => unknown> = {
         conflicting: r.conflicts.includes(f),
         error: null,
       })),
-      tags: { 'IFD0:Make': r.make, 'IFD0:Model': r.model, 'ExifIFD:LensModel': r.lens, 'ExifIFD:ISO': '400', 'ExifIFD:FNumber': '5.6', 'ExifIFD:ExposureTime': '1/250', 'ExifIFD:OffsetTimeOriginal': '+09:00', 'ExifIFD:CreateDate': r.capture_time?.slice(0, 19) ?? '' },
+      tags: { 'IFD0:Make': r.make, 'IFD0:Model': r.model, 'ExifIFD:LensModel': r.lens, 'ExifIFD:ISO': '400', 'ExifIFD:FNumber': '5.6', 'ExifIFD:ExposureTime': '1/250', 'ExifIFD:OffsetTimeOriginal': '+09:00', 'ExifIFD:CreateDate': r.capture_time?.slice(0, 19) ?? '', 'XMP-crs:Exposure2012': '-0.35', 'XMP-crs:Temperature': '5400', 'XMP-crs:Clarity2012': '+12', 'XMP-aux:ImageNumber': String(56000 + as.id) },
       sidecar_tags: null,
       // a few JPEGs carry the read-only attribute until it is cleared
       read_only: as.ext === 'JPG' && as.id % 37 === 5 && !roCleared.has(as.id),

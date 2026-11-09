@@ -117,6 +117,8 @@ export interface Row {
   lens: string | null
   not_downloaded: boolean
   error: string | null
+  /** Values of the extra tags the table asked for (`setRowTags`), by tag. */
+  tags: Record<string, string>
 }
 
 export interface ExecProgress {

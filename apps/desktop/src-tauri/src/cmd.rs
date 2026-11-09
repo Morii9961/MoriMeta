@@ -289,10 +289,11 @@ fn scan(core: Arc<Core>, ids: Vec<AssetId>) {
             cancel: Some(cancel.clone()),
             readers: 0,
         };
+        let tags = lock(&core.row_tags).clone();
         let mut reader = lock(&core.reader);
         let result = match reader.as_mut() {
             None => Err("ExifTool is not available".to_owned()),
-            Some(engine) => inspect::scan_rows(engine, &paths, &ctl, &mut |rows| {
+            Some(engine) => inspect::scan_rows(engine, &paths, &ctl, &tags, &mut |rows| {
                 let rows = rows.iter().map(|r| RowDto::of(ids[r.index].0, r)).collect();
                 core.emit(AppEvent::Rows { rows });
             })
@@ -322,6 +323,28 @@ pub fn scan_cancel(core: CoreState) {
 #[tauri::command]
 pub fn rescan(core: CoreState, ids: Vec<u64>) {
     scan(core.inner().clone(), ids.into_iter().map(AssetId).collect());
+}
+
+/// The tags the Library table shows beyond its fixed columns. A change reads every file again so
+/// the new columns fill in; the same list again does nothing.
+#[tauri::command]
+pub fn set_row_tags(core: CoreState, tags: Vec<String>) {
+    let tags: Vec<String> = tags
+        .into_iter()
+        .map(|t| t.trim().to_owned())
+        .filter(|t| !t.is_empty())
+        .collect();
+    {
+        let mut current = lock(&core.row_tags);
+        if *current == tags {
+            return;
+        }
+        *current = tags;
+    }
+    let ids: Vec<AssetId> = lock(&core.session).assets().map(|(id, _)| id).collect();
+    if !ids.is_empty() {
+        scan(core.inner().clone(), ids);
+    }
 }
 
 /// Take files out of the Session (they stay on disk untouched).

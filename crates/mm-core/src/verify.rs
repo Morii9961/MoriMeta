@@ -200,6 +200,16 @@ pub fn check_output(
     if !source.keys().any(|k| k.starts_with("GPS:")) {
         allowed.insert("GPS:GPSVersionID");
     }
+    // …and the mandatory record versions when it rewrites an IPTC record that lacks one: a
+    // Lightroom export has CodedCharacterSet (envelope record) without EnvelopeRecordVersion,
+    // and writing By-line then adds `EnvelopeRecordVersion = 4`
+    if ops.iter().any(|o| o.tag().starts_with("IPTC:")) {
+        for version in ["IPTC:EnvelopeRecordVersion", "IPTC:ApplicationRecordVersion"] {
+            if !source.contains(version) {
+                allowed.insert(version);
+            }
+        }
+    }
     // `Group:all` (deleting a whole group, e.g. GPS removal) covers every tag of that group
     let whole_groups: Vec<&str> = ops
         .iter()
@@ -449,6 +459,56 @@ mod tests {
         );
         assert!(matches!(
             check_output(&src, &dropped, &ops, &ex),
+            Err(VerifyError::Collateral(_))
+        ));
+    }
+
+    #[test]
+    fn iptc_write_may_add_a_missing_record_version_but_not_change_one() {
+        let ops = vec![
+            TagOp::Set {
+                tag: "IPTC:By-line".into(),
+                values: vec!["B".into()],
+            },
+            TagOp::UpdateIptcDigest,
+        ];
+        let ex = vec![Expect::Equals {
+            tag: "IPTC:By-line".into(),
+            values: vec!["B".into()],
+        }];
+        // Lightroom export: envelope record with CodedCharacterSet but no EnvelopeRecordVersion
+        let src = s(
+            json!({"IPTC:CodedCharacterSet": "UTF8", "IPTC:ApplicationRecordVersion": 4,
+            "IPTC:By-line": "A", "Photoshop:IPTCDigest": "x", "File:ImageDataHash": "h"}),
+        );
+        let tmp = s(
+            json!({"IPTC:CodedCharacterSet": "UTF8", "IPTC:EnvelopeRecordVersion": 4,
+            "IPTC:ApplicationRecordVersion": 4, "IPTC:By-line": "B", "Photoshop:IPTCDigest": "y",
+            "File:ImageDataHash": "h"}),
+        );
+        assert_eq!(check_output(&src, &tmp, &ops, &ex), Ok(()));
+        // an existing version that changes is still collateral
+        let had = s(json!({"IPTC:EnvelopeRecordVersion": 2, "IPTC:CodedCharacterSet": "UTF8",
+            "IPTC:ApplicationRecordVersion": 4, "IPTC:By-line": "A",
+            "Photoshop:IPTCDigest": "x", "File:ImageDataHash": "h"}));
+        assert!(matches!(
+            check_output(&had, &tmp, &ops, &ex),
+            Err(VerifyError::Collateral(v)) if v == vec!["IPTC:EnvelopeRecordVersion".to_string()]
+        ));
+        // a write that touches no IPTC tag may not add one
+        let artist = vec![TagOp::Set {
+            tag: "IFD0:Artist".into(),
+            values: vec!["B".into()],
+        }];
+        let src2 = s(json!({"IPTC:CodedCharacterSet": "UTF8", "File:ImageDataHash": "h"}));
+        let tmp2 = s(json!({"IPTC:CodedCharacterSet": "UTF8", "IPTC:EnvelopeRecordVersion": 4,
+            "IFD0:Artist": "B", "File:ImageDataHash": "h"}));
+        let ex2 = vec![Expect::Equals {
+            tag: "IFD0:Artist".into(),
+            values: vec!["B".into()],
+        }];
+        assert!(matches!(
+            check_output(&src2, &tmp2, &artist, &ex2),
             Err(VerifyError::Collateral(_))
         ));
     }

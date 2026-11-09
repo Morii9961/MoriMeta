@@ -4,7 +4,7 @@
 // layouts and smart filters. All of it is a per-viewer convenience kept in localStorage; reading
 // or writing it may fail (private window, blocked storage) and the table then uses the defaults.
 
-import { COLUMNS, type Column, type Item } from './data'
+import { COLUMNS, CUSTOM_PREFIX, DEFAULT_VISIBLE, columnOf, type Column, type Item } from './data'
 
 export interface Layout {
   /** Column keys in display order; `name` is always first and always shown. */
@@ -13,24 +13,39 @@ export interface Layout {
   widths: Record<string, number>
 }
 
-export const DEFAULT_LAYOUT: Layout = { order: COLUMNS.map((c) => c.key), hidden: [], widths: {} }
+export const DEFAULT_LAYOUT: Layout = {
+  order: COLUMNS.map((c) => c.key),
+  hidden: COLUMNS.filter((c) => !DEFAULT_VISIBLE.has(c.key)).map((c) => c.key),
+  widths: {},
+}
 
 export const MIN_WIDTH = 48
 export const MAX_WIDTH = 640
 
-/** A layout read back from storage, repaired: unknown keys dropped, missing ones appended. */
+/**
+ * A layout read back from storage, repaired: unknown keys dropped, missing built-in ones
+ * appended (hidden unless they are default columns, so a catalog column added in a later version
+ * does not appear on its own). Custom tag columns (`tag:…`) are kept while they are in the order.
+ */
 export function normalizeLayout(l: Partial<Layout> | null | undefined): Layout {
-  const known = new Set(COLUMNS.map((c) => c.key))
-  const order = (Array.isArray(l?.order) ? l!.order : []).filter((k) => known.has(k))
-  for (const c of COLUMNS) if (!order.includes(c.key)) order.push(c.key)
+  const isKnown = (k: unknown): k is string => typeof k === 'string' && columnOf(k) !== undefined
+  const order = [...new Set((Array.isArray(l?.order) ? l!.order : []).filter(isKnown))]
+  const hidden = (Array.isArray(l?.hidden) ? l!.hidden : []).filter((k) => isKnown(k) && k !== 'name')
+  for (const c of COLUMNS) {
+    if (order.includes(c.key)) continue
+    // the status column replaced the fixed flags column that stood beside the file name
+    if (c.key === 'flags') order.splice(Math.max(0, order.indexOf('name')) + 1, 0, c.key)
+    else order.push(c.key)
+    if (!DEFAULT_VISIBLE.has(c.key)) hidden.push(c.key)
+  }
+  const known = new Set(order)
   // the file name stays first: it is the frozen column
   const rest = order.filter((k) => k !== 'name')
-  const hidden = (Array.isArray(l?.hidden) ? l!.hidden : []).filter((k) => known.has(k) && k !== 'name')
   const widths: Record<string, number> = {}
   for (const [k, w] of Object.entries(l?.widths ?? {})) {
     if (known.has(k) && typeof w === 'number' && Number.isFinite(w)) widths[k] = clampWidth(w)
   }
-  return { order: ['name', ...rest], hidden: [...new Set(hidden)], widths }
+  return { order: ['name', ...rest], hidden: [...new Set(hidden)].filter((k) => known.has(k)), widths }
 }
 
 export function clampWidth(w: number): number {
@@ -41,18 +56,23 @@ export function clampWidth(w: number): number {
 export function visibleColumns(l: Layout): Column[] {
   return l.order
     .filter((k) => !l.hidden.includes(k))
-    .map((k) => COLUMNS.find((c) => c.key === k)!)
-    .filter(Boolean)
+    .map((k) => columnOf(k))
+    .filter((c): c is Column => c !== undefined)
     .map((c) => ({ ...c, width: l.widths[c.key] ?? c.width }))
 }
 
-/** Move a column one place left or right among the movable ones (not the file name). */
+/**
+ * Move a column one place left or right among the shown, movable ones (not the file name):
+ * hidden columns in between are stepped over, so every move changes what the table shows.
+ */
 export function moveColumn(l: Layout, key: string, by: -1 | 1): Layout {
   if (key === 'name') return l
   const order = [...l.order]
   const i = order.indexOf(key)
-  const j = i + by
-  if (i < 1 || j < 1 || j >= order.length) return l
+  if (i < 1) return l
+  let j = i + by
+  while (j >= 1 && j < order.length && l.hidden.includes(order[j])) j += by
+  if (j < 1 || j >= order.length) return l
   ;[order[i], order[j]] = [order[j], order[i]]
   return { ...l, order }
 }
@@ -67,8 +87,27 @@ export interface Condition {
   value: string
 }
 
-/** Fields a condition can test: the table's columns except the size. */
-export const CONDITION_FIELDS = COLUMNS.filter((c) => c.key !== 'size').map((c) => c.key)
+/** Add a custom tag column (shown, at the end) or show it again if it is already there. */
+export function addTagColumn(l: Layout, tag: string): Layout {
+  const key = `${CUSTOM_PREFIX}${tag.trim()}`
+  if (!columnOf(key)) return l
+  return {
+    ...l,
+    order: l.order.includes(key) ? l.order : [...l.order, key],
+    hidden: l.hidden.filter((k) => k !== key),
+  }
+}
+
+/** Take a custom tag column out of the layout altogether (built-in ones are only hidden). */
+export function removeColumn(l: Layout, key: string): Layout {
+  if (!key.startsWith(CUSTOM_PREFIX)) return l
+  const widths = { ...l.widths }
+  delete widths[key]
+  return { order: l.order.filter((k) => k !== key), hidden: l.hidden.filter((k) => k !== key), widths }
+}
+
+/** Fields a condition can test: the table's built-in columns except the size and status. */
+export const CONDITION_FIELDS = COLUMNS.filter((c) => c.key !== 'size' && c.key !== 'flags').map((c) => c.key)
 
 export const OPS: Op[] = ['is', 'is_not', 'contains', 'empty', 'present']
 
@@ -78,7 +117,7 @@ export function needsValue(op: Op): boolean {
 
 /** Whether a file passes one condition; a value not read yet never matches. */
 export function matches(it: Item, c: Condition): boolean {
-  const col = COLUMNS.find((x) => x.key === c.field)
+  const col = columnOf(c.field)
   if (!col) return true
   const v = col.value(it)
   if (v === undefined) return false
@@ -104,7 +143,7 @@ export function matchesAll(it: Item, conditions: Condition[]): boolean {
 
 /** The distinct values of a field among the files, most frequent first (for the value picker). */
 export function valuesOf(items: Item[], field: string, limit = 50): [string, number][] {
-  const col = COLUMNS.find((x) => x.key === field)
+  const col = columnOf(field)
   if (!col) return []
   const m = new Map<string, number>()
   for (const it of items) {
@@ -126,7 +165,7 @@ export type Display = { kind: 'group'; label: string | null; count: number } | {
  */
 export function withGroups(items: Item[], groupBy: string | null): Display[] {
   if (!groupBy) return items.map((it, index) => ({ kind: 'item', it, index }))
-  const col = COLUMNS.find((c) => c.key === groupBy)
+  const col = columnOf(groupBy)
   if (!col) return items.map((it, index) => ({ kind: 'item', it, index }))
   const key = (it: Item) => {
     const v = col.value(it)

@@ -30,7 +30,11 @@ describe('layout', () => {
     expect(l.order[0]).toBe('name')
     expect(l.order[1]).toBe('camera')
     expect(l.order).toHaveLength(DEFAULT_LAYOUT.order.length)
-    expect(l.hidden).toEqual(['lens'])
+    expect(l.hidden).toContain('lens')
+    expect(l.hidden).not.toContain('name')
+    // catalog columns the stored layout did not know start hidden; default ones start shown
+    expect(l.hidden).toContain('iso')
+    expect(l.hidden).not.toContain('copyright')
     expect(l.widths).toEqual({ lens: 640 })
     expect(visibleColumns(l).map((c) => c.key)).not.toContain('lens')
   })
@@ -87,5 +91,28 @@ describe('grouping', () => {
   })
   it('is the plain list without a grouping column', () => {
     expect(withGroups([a, b], null).every((x) => x.kind === 'item')).toBe(true)
+  })
+})
+
+describe('custom tag columns', () => {
+  it('adds any tag as a column, keeps it through storage, and removes it again', async () => {
+    const { addTagColumn, removeColumn } = await import('./layout')
+    const { tagsFor, columnOf } = await import('./data')
+    const l = addTagColumn(normalizeLayout(null), 'XMP-crs:Exposure2012')
+    expect(l.order.at(-1)).toBe('tag:XMP-crs:Exposure2012')
+    expect(visibleColumns(l).map((c) => c.key)).toContain('tag:XMP-crs:Exposure2012')
+    const back = normalizeLayout(JSON.parse(JSON.stringify(l)))
+    expect(back.order).toContain('tag:XMP-crs:Exposure2012')
+    expect(tagsFor(back.order)).toContain('XMP-crs:Exposure2012')
+    expect(tagsFor(['iso', 'file_modified'])).toEqual(['ExifIFD:ISO', 'System:FileModifyDate'])
+    const v = columnOf('tag:XMP-crs:Exposure2012')!.value(item(9, 'x.jpg', { tags: { 'XMP-crs:Exposure2012': '-0.35' } }))
+    expect(v).toBe('-0.35')
+    expect(removeColumn(back, 'tag:XMP-crs:Exposure2012').order).not.toContain('tag:XMP-crs:Exposure2012')
+    expect(removeColumn(back, 'iso')).toBe(back)
+  })
+  it('puts the status column back beside the file name in a layout saved before it existed', () => {
+    const old = normalizeLayout({ order: ['name', 'type', 'camera'], hidden: [], widths: {} })
+    expect(old.order.slice(0, 3)).toEqual(['name', 'flags', 'type'])
+    expect(old.hidden).not.toContain('flags')
   })
 })

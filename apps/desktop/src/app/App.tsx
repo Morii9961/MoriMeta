@@ -26,6 +26,7 @@ import { useGlobalKeys } from './keys'
 import { CloseDialog } from './CloseDialog'
 import { FirstLaunch } from '../features/launch/FirstLaunch'
 import { AboutDialog } from './AboutDialog'
+import { tagsFor } from '../features/library/data'
 
 function onEvent(e: AppEvent) {
   const s = useApp.getState()
@@ -88,6 +89,13 @@ export function App() {
       alive = false
     }
   }, [notify])
+
+  // the tags the Library table's columns read beyond its fixed ones: the backend reads every file
+  // again only when this list changes (a custom tag column added or removed)
+  const rowTags = useApp((s) => tagsFor(s.layout.order).join('|'))
+  useEffect(() => {
+    api.setRowTags(rowTags ? rowTags.split('|') : []).catch((e) => notify('error', errorText(e)))
+  }, [rowTags, notify])
 
   // an Operation or Plan in progress takes the primary pane, whatever module was chosen
   const operation = stage.kind === 'applying' || stage.kind === 'done'
