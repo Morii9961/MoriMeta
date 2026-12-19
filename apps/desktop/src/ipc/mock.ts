@@ -188,6 +188,11 @@ function planBatch(ids: number[], edit: BatchEdit): PlanView {
       const c = change('gps', r.gps, edit.gps.op === 'set' ? edit.gps.position : null)
       if (c) ch.push(c)
     }
+    for (const x of edit.tags ?? []) {
+      const now = x.tags.map((k) => r.tags?.[k]).find((v) => v !== undefined && v !== '') ?? null
+      const c = change(x.tags[0], now, x.op === 'set' ? x.values.join('; ') : null)
+      if (c) ch.push(c)
+    }
     if (edit.time) {
       const c = change('capture_time', r.capture_time, edit.time.mode === 'absolute' ? edit.time.to : `${r.capture_time} (${edit.time.mode})`)
       if (c) ch.push(c)

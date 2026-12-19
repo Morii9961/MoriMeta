@@ -76,7 +76,7 @@ function Provenance({ k }: { k: string | null }) {
   )
 }
 
-function Line({ label, value, k, lock, t }: { label: string; value: string | null | undefined; k?: string | null; lock?: boolean; t: T }) {
+function Line({ label, value, k }: { label: string; value: string | null | undefined; k?: string | null }) {
   return (
     <div className="field-line">
       <span className="field-label ellipsis" title={label}>
@@ -87,7 +87,6 @@ function Line({ label, value, k, lock, t }: { label: string; value: string | nul
       </span>
       <span className="prov-cell">
         <Provenance k={k ?? null} />
-        {lock && <span className="faint" title={t('insp.protected')}> · {t('insp.lock')}</span>}
       </span>
     </div>
   )
@@ -320,11 +319,11 @@ export function FileInspector({ id, mode = 'fields' }: { id: number; mode?: 'fie
         {detail && section === 'capture' && (
           <div className="insp-section">
             {field('capture_time') && <FieldBlock f={field('capture_time')!} t={t} id={id} />}
-            <Line t={t} label={t('insp.offset')} value={tag(tags, 'OffsetTimeOriginal')?.[1]} k={tag(tags, 'OffsetTimeOriginal')?.[0]} />
-            <Line t={t} label={t('insp.subsec')} value={tag(tags, 'SubSecTimeOriginal')?.[1]} k={tag(tags, 'SubSecTimeOriginal')?.[0]} lock />
-            <Line t={t} label={t('insp.created')} value={tag(tags, 'CreateDate')?.[1]} k={tag(tags, 'CreateDate')?.[0]} />
-            <Line t={t} label={t('insp.modified')} value={tag(tags, 'ModifyDate')?.[1]} k={tag(tags, 'ModifyDate')?.[0]} lock />
-            <Line t={t} label={t('insp.gps_utc')} value={[tag(tags, 'GPSDateStamp')?.[1], tag(tags, 'GPSTimeStamp')?.[1]].filter(Boolean).join(' ') || null} k={tag(tags, 'GPSDateStamp')?.[0]} lock />
+            <Line label={t('insp.offset')} value={tag(tags, 'OffsetTimeOriginal')?.[1]} k={tag(tags, 'OffsetTimeOriginal')?.[0]} />
+            <Line label={t('insp.subsec')} value={tag(tags, 'SubSecTimeOriginal')?.[1]} k={tag(tags, 'SubSecTimeOriginal')?.[0]} />
+            <Line label={t('insp.created')} value={tag(tags, 'CreateDate')?.[1]} k={tag(tags, 'CreateDate')?.[0]} />
+            <Line label={t('insp.modified')} value={tag(tags, 'ModifyDate')?.[1]} k={tag(tags, 'ModifyDate')?.[0]} />
+            <Line label={t('insp.gps_utc')} value={[tag(tags, 'GPSDateStamp')?.[1], tag(tags, 'GPSTimeStamp')?.[1]].filter(Boolean).join(' ') || null} k={tag(tags, 'GPSDateStamp')?.[0]} />
             <p className="note">{t('insp.capture_note')}</p>
             <div className="insp-actions">
               <button className="btn small" onClick={() => useApp.getState().setTimeToolsOpen(true)}>
@@ -363,7 +362,7 @@ export function FileInspector({ id, mode = 'fields' }: { id: number; mode?: 'fie
           return (
             <div className="insp-section">
               {lines.map((l) => (
-                <Line key={l.label} t={t} label={t(l.label)} value={l.shown} k={l.hit?.[0]} lock />
+                <Line key={l.label} label={t(l.label)} value={l.shown} k={l.hit?.[0]} />
               ))}
               <div className="insp-actions">
                 {anySecret && (
@@ -394,21 +393,21 @@ export function FileInspector({ id, mode = 'fields' }: { id: number; mode?: 'fie
           <div className="insp-section">
             {field('creator') && <FieldBlock f={field('creator')!} t={t} id={id} />}
             {field('copyright') && <FieldBlock f={field('copyright')!} t={t} id={id} />}
-            <Line t={t} label={t('insp.credit')} value={tag(tags, 'Credit')?.[1]} k={tag(tags, 'Credit')?.[0]} lock />
-            <Line t={t} label={t('insp.website')} value={tag(tags, 'CreatorWorkURL', 'WebStatement')?.[1]} k={tag(tags, 'CreatorWorkURL', 'WebStatement')?.[0]} lock />
-            <Line t={t} label={t('insp.email')} value={tag(tags, 'CreatorWorkEmail')?.[1]} k={tag(tags, 'CreatorWorkEmail')?.[0]} lock />
+            <Line label={t('insp.credit')} value={tag(tags, 'Credit')?.[1]} k={tag(tags, 'Credit')?.[0]} />
+            <Line label={t('insp.website')} value={tag(tags, 'CreatorWorkURL', 'WebStatement')?.[1]} k={tag(tags, 'CreatorWorkURL', 'WebStatement')?.[0]} />
+            <Line label={t('insp.email')} value={tag(tags, 'CreatorWorkEmail')?.[1]} k={tag(tags, 'CreatorWorkEmail')?.[0]} />
             <p className="note">{t('insp.creator_note')}</p>
           </div>
         )}
         {detail && section === 'location' && (
           <div className="insp-section">
             {field('gps') && <FieldBlock f={field('gps')!} t={t} id={id} />}
-            {dms(field('gps')?.value) && <Line t={t} label={t('insp.dms')} value={dms(field('gps')?.value)} />}
-            <Line t={t} label={t('insp.altitude')} value={tag(tags, 'GPSAltitude')?.[1]} k={tag(tags, 'GPSAltitude')?.[0]} />
-            <Line t={t} label={t('insp.country')} value={tag(tags, 'Country', 'Country-PrimaryLocationName')?.[1]} k={tag(tags, 'Country', 'Country-PrimaryLocationName')?.[0]} lock />
-            <Line t={t} label={t('insp.region')} value={tag(tags, 'State', 'Province-State')?.[1]} k={tag(tags, 'State', 'Province-State')?.[0]} lock />
-            <Line t={t} label={t('insp.city')} value={tag(tags, 'City')?.[1]} k={tag(tags, 'City')?.[0]} lock />
-            <Line t={t} label={t('insp.place')} value={tag(tags, 'Location', 'Sub-location')?.[1]} k={tag(tags, 'Location', 'Sub-location')?.[0]} lock />
+            {dms(field('gps')?.value) && <Line label={t('insp.dms')} value={dms(field('gps')?.value)} />}
+            <Line label={t('insp.altitude')} value={tag(tags, 'GPSAltitude')?.[1]} k={tag(tags, 'GPSAltitude')?.[0]} />
+            <Line label={t('insp.country')} value={tag(tags, 'Country', 'Country-PrimaryLocationName')?.[1]} k={tag(tags, 'Country', 'Country-PrimaryLocationName')?.[0]} />
+            <Line label={t('insp.region')} value={tag(tags, 'State', 'Province-State')?.[1]} k={tag(tags, 'State', 'Province-State')?.[0]} />
+            <Line label={t('insp.city')} value={tag(tags, 'City')?.[1]} k={tag(tags, 'City')?.[0]} />
+            <Line label={t('insp.place')} value={tag(tags, 'Location', 'Sub-location')?.[1]} k={tag(tags, 'Location', 'Sub-location')?.[0]} />
             {writesTo === 'sidecar' || writesTo === 'new_sidecar' ? (
               <div className="tone warn insp-error">{t('insp.raw_gps_note')}</div>
             ) : null}
@@ -423,11 +422,11 @@ export function FileInspector({ id, mode = 'fields' }: { id: number; mode?: 'fie
                 <span className="faint">{preview === undefined ? t('insp.reading') : t('insp.preview_none')}</span>
               )}
             </div>
-            <Line t={t} label={t('insp.title')} value={tag(tags, 'Title', 'ObjectName')?.[1]} k={tag(tags, 'Title', 'ObjectName')?.[0]} lock />
-            <Line t={t} label={t('insp.description')} value={tag(tags, 'Description', 'ImageDescription', 'Caption-Abstract')?.[1]} k={tag(tags, 'Description', 'ImageDescription', 'Caption-Abstract')?.[0]} lock />
-            <Line t={t} label={t('insp.rating')} value={tag(tags, 'Rating')?.[1]} k={tag(tags, 'Rating')?.[0]} lock />
-            <Line t={t} label={t('insp.label')} value={tag(tags, 'Label')?.[1]} k={tag(tags, 'Label')?.[0]} lock />
-            <Line t={t} label={t('insp.keywords')} value={tag(tags, 'Subject', 'Keywords')?.[1]} k={tag(tags, 'Subject', 'Keywords')?.[0]} lock />
+            <Line label={t('insp.title')} value={tag(tags, 'Title', 'ObjectName')?.[1]} k={tag(tags, 'Title', 'ObjectName')?.[0]} />
+            <Line label={t('insp.description')} value={tag(tags, 'Description', 'ImageDescription', 'Caption-Abstract')?.[1]} k={tag(tags, 'Description', 'ImageDescription', 'Caption-Abstract')?.[0]} />
+            <Line label={t('insp.rating')} value={tag(tags, 'Rating')?.[1]} k={tag(tags, 'Rating')?.[0]} />
+            <Line label={t('insp.label')} value={tag(tags, 'Label')?.[1]} k={tag(tags, 'Label')?.[0]} />
+            <Line label={t('insp.keywords')} value={tag(tags, 'Subject', 'Keywords')?.[1]} k={tag(tags, 'Subject', 'Keywords')?.[0]} />
             <p className="note">{t('insp.basic_note')}</p>
           </div>
         )}

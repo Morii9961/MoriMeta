@@ -412,6 +412,8 @@ pub fn replan(
         }
         PlanSource::Batch {
             preset,
+            tags,
+            file_times,
             time,
             digitized,
         } => {
@@ -429,8 +431,12 @@ pub fn replan(
             planner::plan_batch(
                 engine,
                 &paths,
-                preset,
-                tool.as_ref().map(|t| (t, *digitized)),
+                &planner::Staged {
+                    preset,
+                    tags,
+                    file_times,
+                    time: tool.as_ref().map(|t| (t, *digitized)),
+                },
                 &title,
                 ctl,
             )?

@@ -172,6 +172,17 @@ pub fn check_output(
                     )));
                 }
             }
+            Expect::Matches { tag, values } => {
+                let got = temp.list(tag);
+                if !got
+                    .as_ref()
+                    .is_some_and(|g| mm_domain::tags::same_values(values, g))
+                {
+                    return Err(VerifyError::Value(format!(
+                        "{tag}: expected {values:?}, found {got:?}"
+                    )));
+                }
+            }
             Expect::IptcDigestCurrent => {
                 if !temp.contains("Photoshop:IPTCDigest")
                     || warnings(temp).iter().any(|w| w.contains("IPTCDigest"))
@@ -204,7 +215,10 @@ pub fn check_output(
     // Lightroom export has CodedCharacterSet (envelope record) without EnvelopeRecordVersion,
     // and writing By-line then adds `EnvelopeRecordVersion = 4`
     if ops.iter().any(|o| o.tag().starts_with("IPTC:")) {
-        for version in ["IPTC:EnvelopeRecordVersion", "IPTC:ApplicationRecordVersion"] {
+        for version in [
+            "IPTC:EnvelopeRecordVersion",
+            "IPTC:ApplicationRecordVersion",
+        ] {
             if !source.contains(version) {
                 allowed.insert(version);
             }
@@ -488,9 +502,11 @@ mod tests {
         );
         assert_eq!(check_output(&src, &tmp, &ops, &ex), Ok(()));
         // an existing version that changes is still collateral
-        let had = s(json!({"IPTC:EnvelopeRecordVersion": 2, "IPTC:CodedCharacterSet": "UTF8",
+        let had = s(
+            json!({"IPTC:EnvelopeRecordVersion": 2, "IPTC:CodedCharacterSet": "UTF8",
             "IPTC:ApplicationRecordVersion": 4, "IPTC:By-line": "A",
-            "Photoshop:IPTCDigest": "x", "File:ImageDataHash": "h"}));
+            "Photoshop:IPTCDigest": "x", "File:ImageDataHash": "h"}),
+        );
         assert!(matches!(
             check_output(&had, &tmp, &ops, &ex),
             Err(VerifyError::Collateral(v)) if v == vec!["IPTC:EnvelopeRecordVersion".to_string()]
@@ -501,8 +517,10 @@ mod tests {
             values: vec!["B".into()],
         }];
         let src2 = s(json!({"IPTC:CodedCharacterSet": "UTF8", "File:ImageDataHash": "h"}));
-        let tmp2 = s(json!({"IPTC:CodedCharacterSet": "UTF8", "IPTC:EnvelopeRecordVersion": 4,
-            "IFD0:Artist": "B", "File:ImageDataHash": "h"}));
+        let tmp2 = s(
+            json!({"IPTC:CodedCharacterSet": "UTF8", "IPTC:EnvelopeRecordVersion": 4,
+            "IFD0:Artist": "B", "File:ImageDataHash": "h"}),
+        );
         let ex2 = vec![Expect::Equals {
             tag: "IFD0:Artist".into(),
             values: vec!["B".into()],

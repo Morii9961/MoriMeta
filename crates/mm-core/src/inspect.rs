@@ -585,7 +585,10 @@ mod tests {
         assert_eq!(tag_value(&s, "ExifIFD:ISO").as_deref(), Some("250"));
         assert_eq!(tag_value(&s, "ISO").as_deref(), Some("250"));
         assert_eq!(tag_value(&s, "IFD0:ISO"), None);
-        assert_eq!(tag_value(&s, "XMP-dc:Subject").as_deref(), Some("kyoto; street"));
+        assert_eq!(
+            tag_value(&s, "XMP-dc:Subject").as_deref(),
+            Some("kyoto; street")
+        );
         assert_eq!(tag_value(&s, "ThumbnailImage"), None);
         let long = tag_value(&s, "XMP-crs:History").unwrap();
         assert_eq!(long.chars().count(), TAG_VALUE_MAX + 1);

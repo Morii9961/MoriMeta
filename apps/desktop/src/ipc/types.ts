@@ -196,11 +196,20 @@ export type TimeEdit =
   | { mode: 'shift'; by: string }
   | { mode: 'sequence'; start: string; step: string; order: 'time' | 'name' }
   | { mode: 'preserve'; anchor: number; to: string }
+/** A field picked by its tags (DECISIONS D-19): the first is always written, the others where the file has them. */
+export type TagEdit = { op: 'set'; tags: string[]; values: string[] } | { op: 'clear'; tags: string[] }
+/** A file-system time (DECISIONS D-19): a typed time with its offset, or each file's capture time. */
+export interface FileTimeEdit {
+  which: 'modified' | 'created'
+  to: { mode: 'at'; time: string } | { mode: 'capture'; zone: string }
+}
 
 export interface BatchEdit {
   creator?: ListEdit
   copyright?: TextEdit
   gps?: GpsEdit
+  tags?: TagEdit[]
+  file_times?: FileTimeEdit[]
   time?: TimeEdit
   digitized?: boolean
   title?: string

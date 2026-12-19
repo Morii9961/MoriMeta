@@ -10,13 +10,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use mm_domain::capture;
 use mm_domain::copyright::{self, CopyrightEdit};
 use mm_domain::creator::{self, CreatorEdit};
+use mm_domain::file_time::{self, FileTimeEdit};
 use mm_domain::gps::{self, GpsEdit};
 use mm_domain::plan::{
-    EntryAction, EntryStatus, FieldPlan, Fingerprint, Plan, PlanEntry, PlanKind, PlanSource,
-    Target, TimeSpec,
+    EntryAction, EntryStatus, FieldPlan, FileTime, Fingerprint, Plan, PlanEntry, PlanKind,
+    PlanSource, TagOp, Target, TimeSpec,
 };
 use mm_domain::rules::{self, Preset};
 use mm_domain::snapshot::Snapshot;
+use mm_domain::tags::{self, TagEdit};
 use mm_domain::template::{Template, TemplateCtx};
 use mm_domain::time::{
     self, NaiveDateTime, SequenceOrder, TimeDelta, TimeItem, TimeOp, TimeOpError,
@@ -224,7 +226,7 @@ fn plan_templated(
             .map(|(idx, t)| {
                 let e = &entries[*idx];
                 let shown = e.raw.as_deref().unwrap_or(&e.path);
-                vec![("", field(t, &TemplateCtx::from_target(t, shown)))]
+                vec![(String::new(), field(t, &TemplateCtx::from_target(t, shown)))]
             })
             .collect())
     })
@@ -462,27 +464,48 @@ fn time_fields(
                     positions.len()
                 ));
             }
-            vec![("capture_time", fp)]
+            vec![("capture_time".into(), fp)]
         })
         .collect())
 }
 
-/// Several edits staged together in the batch editor (INTERACTION_SPEC §3): the field edits as
-/// the rules of an unconditional Preset, and a capture-time tool planned over the whole selection
-/// (so Sequence and Preserve Relative Timing combine with the other fields). One entry per file.
+/// What the batch editor staged (INTERACTION_SPEC §1): the field edits as the rules of an
+/// unconditional Preset, fields picked by their tags and file-system times (DECISIONS D-19), and
+/// a capture-time tool with whether it also changes the digitized time.
+pub struct Staged<'a> {
+    pub preset: &'a Preset,
+    pub tags: &'a [TagEdit],
+    pub file_times: &'a [FileTimeEdit],
+    pub time: Option<(&'a TimeTool, bool)>,
+}
+
+/// Several edits staged together in the batch editor (INTERACTION_SPEC §3), one entry per file;
+/// the capture-time tool is planned over the whole selection (so Sequence and Preserve Relative
+/// Timing combine with the other fields).
 pub fn plan_batch(
     engine: &mut Engine,
     inputs: &[PathBuf],
-    preset: &Preset,
-    time: Option<(&TimeTool, bool)>,
+    staged: &Staged,
     title: &str,
     ctl: &PlanCtl,
 ) -> Result<Plan, CoreError> {
-    if preset.rules.is_empty() && time.is_none() {
+    let Staged {
+        preset,
+        tags: tag_edits,
+        file_times,
+        time,
+    } = *staged;
+    if preset.rules.is_empty() && tag_edits.is_empty() && file_times.is_empty() && time.is_none() {
         return Err(CoreError::Input("nothing is staged".into()));
     }
     if !preset.rules.is_empty() {
         preset.validate().map_err(CoreError::Input)?;
+    }
+    for e in tag_edits {
+        e.validate().map_err(CoreError::Input)?;
+    }
+    for e in file_times {
+        e.validate().map_err(CoreError::Input)?;
     }
     let timed_rule = preset
         .rules
@@ -514,10 +537,49 @@ pub fn plan_batch(
                 o.extend(t);
             }
         }
+        for (o, (idx, t)) in out.iter_mut().zip(targets) {
+            for e in tag_edits {
+                let mut f = tags::plan_target(t, e);
+                // two staged fields that write the same tag would leave one of them unverifiable
+                let shared = o.iter().find(|(_, g)| {
+                    g.ops.iter().any(|a| {
+                        a != &TagOp::UpdateIptcDigest && f.ops.iter().any(|b| a.tag() == b.tag())
+                    })
+                });
+                if let Some((other, g)) = shared {
+                    let other = g
+                        .change
+                        .as_ref()
+                        .map_or(other.as_str(), |c| c.field.as_str());
+                    f = FieldPlan::blocked(format!(
+                        "{} writes a tag that {other} also changes; stage one of them",
+                        e.field()
+                    ));
+                }
+                o.push((e.field().to_owned(), f));
+            }
+            if !file_times.is_empty() {
+                let m = std::fs::metadata(&entries[*idx].path).ok();
+                let ticks = |t: Option<std::io::Result<std::time::SystemTime>>| {
+                    mm_fs::to_filetime(t?.ok()?)
+                };
+                let modified = ticks(m.as_ref().map(std::fs::Metadata::modified));
+                let created = ticks(m.as_ref().map(std::fs::Metadata::created));
+                for e in file_times {
+                    let now = match e.which {
+                        FileTime::Modified => modified,
+                        FileTime::Created => created,
+                    };
+                    o.push((e.field().to_owned(), file_time::plan_target(t, e, now)));
+                }
+            }
+        }
         Ok(out)
     })?;
     plan.source = Some(PlanSource::Batch {
         preset: preset.clone(),
+        tags: tag_edits.to_vec(),
+        file_times: file_times.to_vec(),
         time: time.map(|(t, _)| t.spec()),
         digitized: time.is_none_or(|(_, d)| d),
     });
@@ -533,13 +595,16 @@ fn plan_field(
     field: impl Fn(&Target) -> FieldPlan,
 ) -> Result<Plan, CoreError> {
     plan_with(engine, inputs, title, ctl, |targets, _| {
-        Ok(targets.iter().map(|(_, t)| vec![("", field(t))]).collect())
+        Ok(targets
+            .iter()
+            .map(|(_, t)| vec![(String::new(), field(t))])
+            .collect())
     })
 }
 
 /// The planned fields of one file, each with its field name (one for a single edit, several for a
 /// Preset); combined by `plan::merge`.
-type FileFields = Vec<(&'static str, FieldPlan)>;
+type FileFields = Vec<(String, FieldPlan)>;
 
 /// RAW formats whose sidecar this build writes (SAFETY_MODEL §3: NEF, NRW; the RAW stays
 /// read-only, I-10).

@@ -576,8 +576,12 @@ pub async fn plan_batch(app: AppHandle, ids: Vec<u64>, edit: BatchEditDto) -> Re
             planner::plan_batch(
                 engine,
                 &paths,
-                &preset,
-                tool.as_ref().map(|t| (t, edit.digitized)),
+                &planner::Staged {
+                    preset: &preset,
+                    tags: &edit.tags,
+                    file_times: &edit.file_times,
+                    time: tool.as_ref().map(|t| (t, edit.digitized)),
+                },
                 &title,
                 &ctl,
             )

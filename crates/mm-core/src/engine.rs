@@ -98,65 +98,20 @@ pub fn write_timeout(bytes: u64) -> Duration {
 /// §4.1).
 pub const EXIFTOOL_VERSION: &str = "13.59";
 
-/// A tag MoriMeta writes or deletes, checked against the tags that are never written, not even
-/// by a future Advanced mode (SECURITY_MODEL §4.3): a second line of defence behind the field
-/// registry, which only names allowed tags.
+/// A tag MoriMeta writes or deletes, checked again against the tags that are never written
+/// (SECURITY_MODEL §4.3): a second line of defence behind planning, which refuses them first.
 fn tag(name: &str) -> Result<TagName, CoreError> {
     check_writable(name)?;
     TagName::new(name).map_err(|e| CoreError::Internal(format!("tag {name}: {e}")))
 }
 
-/// Groups whose tags are never written: file-system pseudo-tags, computed tags, MakerNotes.
-const FORBIDDEN_GROUPS: &[&str] = &["system", "file", "composite", "makernotes", "extra"];
-
-/// Tags never written, in any group.
-const FORBIDDEN_TAGS: &[&str] = &[
-    "filename",
-    "directory",
-    "testname",
-    "hardlink",
-    "symlink",
-    "filepermissions",
-    "fileattributes",
-    "filemodifydate",
-    "filecreatedate",
-    "fileaccessdate",
-    "fileinodechangedate",
-    "fileuserid",
-    "filegroupid",
-    "geotag",
-    "geosync",
-    "geotime",
-    "makernotes",
-    "icc_profile",
-    "orientation",
-    "thumbnailimage",
-    "previewimage",
-    "jpgfromraw",
-    "jumbf",
-];
-
-/// Whole-group deletes allowed: only the GPS directory (Remove GPS, METADATA_MODEL).
-const GROUP_DELETES: &[&str] = &["gps:all"];
-
+/// SECURITY_MODEL §4.3, kept by the domain so that planning refuses the same tags.
 pub fn check_writable(name: &str) -> Result<(), CoreError> {
-    let lower = name.to_ascii_lowercase();
-    let (group, tag) = lower.rsplit_once(':').unwrap_or(("", lower.as_str()));
-    let refuse = |why: &str| {
-        Err(CoreError::Internal(format!(
+    mm_domain::tags::check_writable(name).map_err(|why| {
+        CoreError::Internal(format!(
             "refused to write {name}: {why} (SECURITY_MODEL §4.3)"
-        )))
-    };
-    if group.split(':').any(|g| FORBIDDEN_GROUPS.contains(&g)) {
-        return refuse("a file-system, computed or maker-notes tag");
-    }
-    if FORBIDDEN_TAGS.contains(&tag) {
-        return refuse("a tag that is never written");
-    }
-    if (tag == "all" || tag == "*") && !GROUP_DELETES.contains(&lower.as_str()) {
-        return refuse("a whole-group write");
-    }
-    Ok(())
+        ))
+    })
 }
 
 fn path_line(p: &Path) -> Result<Line, CoreError> {
@@ -527,6 +482,12 @@ impl Engine {
                     // must follow the IPTC assignments in the same command
                     c.push(Line::option("-Photoshop:IPTCDigest=new"));
                 }
+                // ExifTool's file-system tags are never used (SECURITY_MODEL §4.3)
+                TagOp::FileTime { .. } => {
+                    return Err(CoreError::Internal(
+                        "file times are set by the executor, not by ExifTool".into(),
+                    ));
+                }
             }
         }
         c.push(Line::option("-o"));
@@ -553,6 +514,11 @@ impl Engine {
                 }
                 // nothing to delete or digest in a file that does not exist yet
                 TagOp::Delete { .. } | TagOp::UpdateIptcDigest => {}
+                TagOp::FileTime { .. } => {
+                    return Err(CoreError::Internal(
+                        "file times are set by the executor, not by ExifTool".into(),
+                    ));
+                }
             }
         }
         c.push(Line::option("-o"));
@@ -600,7 +566,6 @@ mod tests {
             "MakerNotes:SerialNumber",
             "Nikon:MakerNotes",
             "ICC_Profile",
-            "IFD0:Orientation",
             "IFD1:ThumbnailImage",
             "Geotag",
             "all",

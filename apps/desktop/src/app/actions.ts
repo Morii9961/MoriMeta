@@ -56,6 +56,8 @@ function editTitle(): string {
   if (e.creator) parts.push(e.creator.op === 'set' ? tr('title.set_creator') : tr('title.clear_creator'))
   if (e.copyright) parts.push(e.copyright.op === 'set' ? tr('title.set_copyright') : tr('title.clear_copyright'))
   if (e.gps) parts.push(e.gps.op === 'set' ? tr('title.set_gps') : tr('title.remove_gps'))
+  for (const x of e.tags ?? []) parts.push(tr(x.op === 'set' ? 'title.set_tag' : 'title.clear_tag', { f: x.tags[0] }))
+  for (const x of e.file_times ?? []) parts.push(tr('title.set_tag', { f: tr(x.which === 'modified' ? 'col.file_modified' : 'col.file_created') }))
   if (e.time) parts.push(tr(`title.time_${e.time.mode}` as Parameters<typeof translate>[1]))
   return parts.join(' · ')
 }

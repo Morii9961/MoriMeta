@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Batch edit (SCREEN_SPEC §3, INTERACTION_SPEC §1–2): selection header, one MixedValueField per
-// writable field, the fields that are not editable in 1.0, and a footer with the staged count,
-// "0 written", Discard and Preview. Nothing is written from here.
+// field with its own rules, one TagField per other column of the list (DECISIONS D-19), and a
+// footer with the staged count, "0 written", Discard and Preview. Nothing is written from here.
 
 import { useMemo, useState } from 'react'
-import type { Row } from '../../ipc/types'
+import type { FileTimeEdit, Row } from '../../ipc/types'
 import { useApp, stagedCount } from '../../state/store'
 import { useT, fieldLabel, type T } from '../../i18n'
+import { columnLabel, type Column } from '../library/data'
+import { visibleColumns } from '../library/layout'
 import { openPreview, previewBlocker } from '../../app/actions'
 import { timeSummary } from './TimeTools'
 import { gpsPosition, parseGpsInput } from './gpsInput'
@@ -56,7 +58,7 @@ function aggText(t: T, a: Agg): { text: string; mixed: boolean } {
 }
 
 /** Impact of the staged action before Preview: + added, ~ modified, = unchanged, − removed, ⊘. */
-function impact(field: Field, op: 'set' | 'clear' | 'remove', value: string, a: Agg) {
+function impact(field: Field | 'tag', op: 'set' | 'clear' | 'remove', value: string, a: Agg) {
   const present = a.files - a.empty - a.unread
   if (op === 'set') {
     const same = a.values.find(([v]) => v === value)?.[1] ?? 0
@@ -65,6 +67,27 @@ function impact(field: Field, op: 'set' | 'clear' | 'remove', value: string, a: 
   // removing GPS from a RAW is not possible through its sidecar (PRODUCT_SPEC §6.8.2)
   const uns = field === 'gps' ? a.rawWithValue : 0
   return { add: 0, mod: 0, same: a.empty, rem: present - uns, uns }
+}
+
+function ImpactLine({ imp }: { imp: ReturnType<typeof impact> }) {
+  return (
+    <>
+      <div className="impact-bar" aria-hidden>
+        {imp.add > 0 && <span className="add" style={{ flex: imp.add }} />}
+        {imp.mod > 0 && <span className="mod" style={{ flex: imp.mod }} />}
+        {imp.rem > 0 && <span className="rem" style={{ flex: imp.rem }} />}
+        {imp.uns > 0 && <span className="uns" style={{ flex: imp.uns }} />}
+        {imp.same > 0 && <span className="none" style={{ flex: imp.same }} />}
+      </div>
+      <div className="impact-line mono">
+        {imp.add > 0 && <span className="glyph-add">+{imp.add} </span>}
+        {imp.mod > 0 && <span className="glyph-mod">~{imp.mod} </span>}
+        {imp.rem > 0 && <span className="glyph-rem">−{imp.rem} </span>}
+        {imp.uns > 0 && <span className="glyph-uns">⊘{imp.uns} </span>}
+        {imp.same > 0 && <span className="glyph-none">={imp.same}</span>}
+      </div>
+    </>
+  )
 }
 
 function MixedValueField({ field, ids, agg }: { field: Field; ids: number[]; agg: Agg }) {
@@ -211,20 +234,7 @@ function MixedValueField({ field, ids, agg }: { field: Field; ids: number[]; agg
       )}
       {imp && (
         <>
-          <div className="impact-bar" aria-hidden>
-            {imp.add > 0 && <span className="add" style={{ flex: imp.add }} />}
-            {imp.mod > 0 && <span className="mod" style={{ flex: imp.mod }} />}
-            {imp.rem > 0 && <span className="rem" style={{ flex: imp.rem }} />}
-            {imp.uns > 0 && <span className="uns" style={{ flex: imp.uns }} />}
-            {imp.same > 0 && <span className="none" style={{ flex: imp.same }} />}
-          </div>
-          <div className="impact-line mono">
-            {imp.add > 0 && <span className="glyph-add">+{imp.add} </span>}
-            {imp.mod > 0 && <span className="glyph-mod">~{imp.mod} </span>}
-            {imp.rem > 0 && <span className="glyph-rem">−{imp.rem} </span>}
-            {imp.uns > 0 && <span className="glyph-uns">⊘{imp.uns} </span>}
-            {imp.same > 0 && <span className="glyph-none">={imp.same}</span>}
-          </div>
+          <ImpactLine imp={imp} />
           {imp.uns > 0 && <div className="field-note glyph-uns">{t('batch.gps_raw_note', { n: imp.uns })}</div>}
           {op === 'set' && field === 'copyright' && <div className="field-note faint">{t('batch.estimate_note')}</div>}
         </>
@@ -266,6 +276,251 @@ function TimeField({ ids, agg }: { ids: number[]; agg: Agg }) {
   )
 }
 
+/** Tags MoriMeta never writes (SECURITY_MODEL §4.3; the backend refuses them as well). */
+const NEVER_WRITTEN = /^(System|File|Composite|MakerNotes|Extra):/i
+
+/** A column's locations that may be written, first the one always written. */
+function writableTags(c: Column): string[] {
+  return (c.tags ?? []).filter((t) => !NEVER_WRITTEN.test(t))
+}
+
+/** The file-system time columns: set by MoriMeta itself, not written as tags (DECISIONS D-19). */
+const FILE_TIMES = new Set(['file_modified', 'file_created'])
+
+/** List tags: what is typed is split at ";" into items. */
+const LIST_TAGS = new Set(['XMP-dc:Subject', 'IPTC:Keywords', 'XMP-lr:HierarchicalSubject'])
+
+/** The scan shortens long values to this many characters and an ellipsis (`tag_value`). */
+const SHORTENED = 300
+
+/** One column of the list as an editable field (DECISIONS D-19), written to its tags. */
+function TagField({ col, ids, writable }: { col: Column; ids: number[]; writable: Set<number> }) {
+  const t = useT()
+  const rows = useApp((s) => s.rows)
+  const staged = useApp((s) => s.staged)
+  const stageTag = useApp((s) => s.stageTag)
+  const unstageTag = useApp((s) => s.unstageTag)
+  const tags = writableTags(col)
+  const field = tags[0]
+  const isList = LIST_TAGS.has(field)
+  const value = (r: Row | undefined) => {
+    for (const k of tags) {
+      const v = r?.tags?.[k]
+      if (v !== undefined && v !== '') return v
+    }
+    return null
+  }
+  const agg = useMemo(() => {
+    const counts = new Map<string, number>()
+    const a: Agg = { files: 0, values: [], empty: 0, unread: 0, conflicting: 0, rawWithValue: 0 }
+    for (const id of ids) {
+      if (!writable.has(id)) continue
+      a.files++
+      const r = rows.get(id)
+      if (!r || r.not_downloaded) {
+        a.unread++
+        continue
+      }
+      const v = value(r)
+      if (v === null) a.empty++
+      else counts.set(v, (counts.get(v) ?? 0) + 1)
+    }
+    a.values = [...counts.entries()].sort((x, y) => y[1] - x[1])
+    return a
+  }, [ids, rows, writable, col])
+  const cur = staged.tags?.find((e) => e.tags[0] === field)
+  const [op, setMode] = useState<'leave' | 'set' | 'clear'>(!cur ? 'leave' : cur.op)
+  const [draft, setDraft] = useState(cur?.op === 'set' ? cur.values.join('; ') : '')
+  const [invalid, setInvalid] = useState<string | null>(null)
+  const { text, mixed } = aggText(t, agg)
+
+  const stageSet = (v: string) => {
+    const typed = v.trim()
+    const values = isList ? typed.split(';').map((x) => x.trim()).filter(Boolean) : [typed]
+    if (!typed || !values.length) {
+      setInvalid(t('batch.empty_not_allowed'))
+      unstageTag(field)
+      return
+    }
+    setInvalid(null)
+    stageTag({ op: 'set', tags, values })
+  }
+
+  const setOp = (next: 'leave' | 'set' | 'clear') => {
+    setInvalid(null)
+    setMode(next)
+    if (next === 'leave') unstageTag(field)
+    else if (next === 'clear') stageTag({ op: 'clear', tags })
+    else {
+      // one shared value is filled in, unless the scan shortened it (writing it back would cut it)
+      const only = agg.values.length === 1 ? agg.values[0][0] : ''
+      const pre = draft || (only.length > SHORTENED ? '' : only)
+      setDraft(pre)
+      if (pre) stageSet(pre)
+      else unstageTag(field)
+    }
+  }
+
+  const imp = op === 'leave' ? null : impact('tag', op === 'set' ? 'set' : 'clear', draft.trim(), agg)
+  return (
+    <div className={`mvf${cur ? ' staged' : ''}`}>
+      <div className="mvf-head">
+        <span className={`mvf-dot${cur ? ' on' : ''}`}>●</span>
+        <span className="mvf-label" title={tags.join(' · ')}>
+          {columnLabel(t, col.key)}
+        </span>
+        <span className={`mono mvf-agg${mixed ? ' glyph-warn' : ' secondary'}`} title={text}>
+          {text}
+        </span>
+      </div>
+      <div className="segmented small mvf-ops">
+        <button className="leave" aria-pressed={op === 'leave'} onClick={() => setOp('leave')}>
+          {t('batch.leave')}
+        </button>
+        <button aria-pressed={op === 'set'} onClick={() => setOp('set')}>
+          {t('batch.set')}
+        </button>
+        <button aria-pressed={op === 'clear'} onClick={() => setOp('clear')}>
+          {t('batch.clear')}
+        </button>
+      </div>
+      {op === 'set' && (
+        <>
+          <input
+            className={`input mvf-input staged${invalid ? ' invalid' : ''}`}
+            value={draft}
+            autoFocus
+            placeholder={isList ? t('batch.ph_list') : t('batch.ph_value')}
+            onChange={(e) => {
+              setDraft(e.target.value)
+              stageSet(e.target.value)
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') (e.target as HTMLInputElement).blur()
+            }}
+            aria-invalid={!!invalid}
+          />
+          {invalid && <div className="field-note glyph-fail">{invalid}</div>}
+          {!invalid && <div className="field-note faint mono">{tags.join(' · ')}</div>}
+        </>
+      )}
+      {imp && <ImpactLine imp={imp} />}
+    </div>
+  )
+}
+
+/** `±HH:MM` of this computer's zone at a wall-clock time (JavaScript counts minutes west). */
+function localOffset(d: Date): string {
+  const m = -d.getTimezoneOffset()
+  const a = Math.abs(m)
+  return `${m < 0 ? '-' : '+'}${String(Math.floor(a / 60)).padStart(2, '0')}:${String(a % 60).padStart(2, '0')}`
+}
+
+/** `YYYY:MM:DD HH:MM:SS` read as this computer's wall-clock time, with its offset then. */
+function zoned(typed: string): string | null {
+  const m = /^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})$/.exec(typed.trim())
+  if (!m) return null
+  const [y, mo, d, h, mi, s] = m.slice(1).map(Number)
+  const date = new Date(y, mo - 1, d, h, mi, s)
+  if (date.getMonth() !== mo - 1 || date.getDate() !== d || date.getHours() !== h) return null
+  return `${typed.trim()}${localOffset(date)}`
+}
+
+/** A file-system time column as an editable field (DECISIONS D-19): a typed time or each file's capture time. */
+function FileTimeField({ col, ids, writable }: { col: Column; ids: number[]; writable: Set<number> }) {
+  const t = useT()
+  const rows = useApp((s) => s.rows)
+  const staged = useApp((s) => s.staged)
+  const stageEdit = useApp((s) => s.stageEdit)
+  const unstage = useApp((s) => s.unstage)
+  const which: FileTimeEdit['which'] = col.key === 'file_modified' ? 'modified' : 'created'
+  const tag = col.tags?.[0] ?? ''
+  const agg = useMemo(() => {
+    const counts = new Map<string, number>()
+    const a: Agg = { files: 0, values: [], empty: 0, unread: 0, conflicting: 0, rawWithValue: 0 }
+    for (const id of ids) {
+      if (!writable.has(id)) continue
+      a.files++
+      const r = rows.get(id)
+      const v = r?.tags?.[tag]
+      if (!r || r.not_downloaded || v === undefined) a.unread++
+      else if (v === '') a.empty++
+      else counts.set(v, (counts.get(v) ?? 0) + 1)
+    }
+    a.values = [...counts.entries()].sort((x, y) => y[1] - x[1])
+    return a
+  }, [ids, rows, writable, tag])
+  const cur = staged.file_times?.find((e) => e.which === which)
+  const [op, setMode] = useState<'leave' | 'at' | 'capture'>(cur ? cur.to.mode : 'leave')
+  const [draft, setDraft] = useState(cur?.to.mode === 'at' ? cur.to.time.slice(0, 19) : '')
+  const [invalid, setInvalid] = useState<string | null>(null)
+  const { text, mixed } = aggText(t, agg)
+
+  const put = (e: FileTimeEdit | null) => {
+    const rest = (staged.file_times ?? []).filter((x) => x.which !== which)
+    const next = e ? [...rest, e] : rest
+    if (next.length) stageEdit({ file_times: next })
+    else unstage('file_times')
+  }
+  const stageAt = (v: string) => {
+    const time = zoned(v)
+    setInvalid(time ? null : t('batch.ft_format'))
+    put(time ? { which, to: { mode: 'at', time } } : null)
+  }
+  const setOp = (next: 'leave' | 'at' | 'capture') => {
+    setInvalid(null)
+    setMode(next)
+    if (next === 'leave') put(null)
+    else if (next === 'capture') put({ which, to: { mode: 'capture', zone: localOffset(new Date()) } })
+    else if (draft) stageAt(draft)
+    else put(null)
+  }
+
+  return (
+    <div className={`mvf${cur ? ' staged' : ''}`}>
+      <div className="mvf-head">
+        <span className={`mvf-dot${cur ? ' on' : ''}`}>●</span>
+        <span className="mvf-label">{columnLabel(t, col.key)}</span>
+        <span className={`mono mvf-agg${mixed ? ' glyph-warn' : ' secondary'}`} title={text}>
+          {text}
+        </span>
+      </div>
+      <div className="segmented small mvf-ops">
+        <button className="leave" aria-pressed={op === 'leave'} onClick={() => setOp('leave')}>
+          {t('batch.leave')}
+        </button>
+        <button aria-pressed={op === 'at'} onClick={() => setOp('at')}>
+          {t('batch.ft_at')}
+        </button>
+        <button aria-pressed={op === 'capture'} onClick={() => setOp('capture')}>
+          {t('batch.ft_capture')}
+        </button>
+      </div>
+      {op === 'at' && (
+        <>
+          <input
+            className={`input mvf-input staged${invalid ? ' invalid' : ''}`}
+            value={draft}
+            autoFocus
+            placeholder="2026:08:11 18:51:42"
+            onChange={(e) => {
+              setDraft(e.target.value)
+              stageAt(e.target.value)
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') (e.target as HTMLInputElement).blur()
+            }}
+            aria-invalid={!!invalid}
+          />
+          <div className={`field-note ${invalid ? 'glyph-fail' : 'faint'}`}>{t('batch.ft_format')}</div>
+        </>
+      )}
+      {op === 'capture' && <div className="field-note faint">{t('batch.ft_capture_note')}</div>}
+      {op !== 'leave' && <div className="field-note faint">{t('batch.ft_note')}</div>}
+    </div>
+  )
+}
+
 /** The editable fields for these files (also the Inspector's Edit section for one file). */
 export function BatchFields({ ids }: { ids: number[] }) {
   const t = useT()
@@ -283,17 +538,26 @@ export function BatchFields({ ids }: { ids: number[] }) {
   )
   // discarding what is staged starts every editor afresh
   const gen = useApp((s) => s.stagedGen)
+  // every column of the list that has a tag MoriMeta may write
+  const layout = useApp((s) => s.layout)
+  const tagColumns = useMemo(() => visibleColumns(layout).filter((c) => FILE_TIMES.has(c.key) || writableTags(c).length > 0), [layout])
   return (
     <div className="batch-fields">
       {(['creator', 'copyright', 'gps'] as Field[]).map((f) => (
         <MixedValueField key={`${f}-${gen}`} field={f} ids={ids} agg={aggs[f]} />
       ))}
       <TimeField ids={ids} agg={aggs.time} />
+      <div className="section-label tag-fields-label">{t('batch.list_fields')}</div>
+      {tagColumns.map((c) =>
+        FILE_TIMES.has(c.key) ? (
+          <FileTimeField key={`${c.key}-${gen}`} col={c} ids={ids} writable={writable} />
+        ) : (
+          <TagField key={`${c.key}-${gen}`} col={c} ids={ids} writable={writable} />
+        ),
+      )}
       <div className="protected-group">
-        <div className="section-label">{t('batch.protected')}</div>
-        <p className="note">{t('batch.protected_note')}</p>
-        <div className="section-label">{t('batch.coming')}</div>
-        <p className="note">{t('batch.coming_note')}</p>
+        <p className="note">{t('batch.list_fields_note')}</p>
+        <p className="note">{t('batch.not_editable')}</p>
       </div>
     </div>
   )
