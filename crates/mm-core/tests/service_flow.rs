@@ -830,8 +830,12 @@ fn batch_edits_make_one_entry_per_file() {
         planner::plan_batch(
             &mut lab.engines[0],
             &lab.files,
-            &empty,
-            None,
+            &planner::Staged {
+                preset: &empty,
+                tags: &[],
+                file_times: &[],
+                time: None,
+            },
             "x",
             &Default::default()
         )
@@ -846,8 +850,12 @@ fn batch_edits_make_one_entry_per_file() {
         planner::plan_batch(
             &mut lab.engines[0],
             &lab.files,
-            &twice,
-            Some((&tool, true)),
+            &planner::Staged {
+                preset: &twice,
+                tags: &[],
+                file_times: &[],
+                time: Some((&tool, true)),
+            },
             "x",
             &Default::default()
         )
@@ -857,8 +865,12 @@ fn batch_edits_make_one_entry_per_file() {
     let plan = planner::plan_batch(
         &mut lab.engines[0],
         &lab.files,
-        &preset,
-        Some((&tool, true)),
+        &planner::Staged {
+            preset: &preset,
+            tags: &[],
+            file_times: &[],
+            time: Some((&tool, true)),
+        },
         "Batch",
         &Default::default(),
     )
@@ -909,6 +921,254 @@ fn batch_edits_make_one_entry_per_file() {
     .unwrap();
     assert_eq!(urep.status, OpStatus::Completed, "{urep:?}");
     assert_eq!(lab.hashes(), lab.before);
+    lab.close();
+}
+
+/// Fields picked by their tags (DECISIONS D-19) with the pinned ExifTool: a number typed without
+/// its unit, a camera field, a list and the orientation are written and verified; a tag that
+/// another staged field also writes is left out of that file; a never-written tag is refused;
+/// everything is undone byte for byte.
+#[test]
+fn fields_picked_by_tag_are_written_verified_and_undone() {
+    use mm_domain::rules::{Action, Preset, Rule};
+    use mm_domain::tags::TagEdit;
+    let Some(mut lab) = Lab::new("tags", 2) else {
+        return;
+    };
+    let set = |tags: &[&str], values: &[&str]| TagEdit::Set {
+        tags: tags.iter().map(|t| (*t).to_string()).collect(),
+        values: values.iter().map(|v| (*v).to_string()).collect(),
+    };
+    let none = Preset {
+        schema_version: mm_domain::rules::PRESET_SCHEMA_VERSION,
+        name: "Tags".into(),
+        rules: vec![],
+    };
+    let refused = planner::plan_batch(
+        &mut lab.engines[0],
+        &lab.files,
+        &planner::Staged {
+            preset: &none,
+            tags: &[set(&["File:FileModifyDate"], &["2026:01:01 00:00:00"])],
+            file_times: &[],
+            time: None,
+        },
+        "x",
+        &Default::default(),
+    );
+    assert!(refused.is_err(), "{refused:?}");
+
+    let creator = Preset {
+        rules: vec![Rule {
+            name: String::new(),
+            enabled: true,
+            when: vec![],
+            then: vec![Action::SetCreator {
+                names: vec!["Morii".into()],
+            }],
+        }],
+        ..none.clone()
+    };
+    let edits = [
+        set(&["ExifIFD:FocalLength"], &["35"]),
+        set(&["IFD0:Model", "XMP-tiff:Model"], &["MoriMeta Test"]),
+        set(&["XMP-dc:Subject", "IPTC:Keywords"], &["kyoto", "street"]),
+        set(&["IFD0:Orientation"], &["Rotate 90 CW"]),
+        set(&["IFD0:Artist"], &["Someone else"]),
+    ];
+    let plan = planner::plan_batch(
+        &mut lab.engines[0],
+        &lab.files,
+        &planner::Staged {
+            preset: &creator,
+            tags: &edits,
+            file_times: &[],
+            time: None,
+        },
+        "Tags",
+        &Default::default(),
+    )
+    .unwrap();
+    for e in &plan.entries {
+        assert_eq!(e.status, mm_domain::plan::EntryStatus::Ready, "{e:?}");
+        let fields: Vec<&str> = e.changes.iter().map(|c| c.field.as_str()).collect();
+        for f in [
+            "creator",
+            "ExifIFD:FocalLength",
+            "IFD0:Model",
+            "XMP-dc:Subject",
+            "IFD0:Orientation",
+        ] {
+            assert!(fields.contains(&f), "{f} missing: {fields:?}");
+        }
+        assert!(!fields.contains(&"IFD0:Artist"), "{fields:?}");
+        assert!(
+            e.notes
+                .iter()
+                .any(|n| n.contains("IFD0:Artist not changed")),
+            "{:?}",
+            e.notes
+        );
+    }
+    let rep = executor::start(
+        &mut lab.store,
+        &mut lab.engines,
+        &plan,
+        &ExecOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(rep.status, OpStatus::Completed, "{rep:?}");
+    for s in lab.engines[0].read_snapshots(&lab.files).unwrap() {
+        let s = s.unwrap();
+        assert_eq!(s.text("ExifIFD:FocalLength").as_deref(), Some("35.0 mm"));
+        assert_eq!(s.text("IFD0:Model").as_deref(), Some("MoriMeta Test"));
+        assert_eq!(
+            s.list("XMP-dc:Subject"),
+            Some(vec!["kyoto".to_string(), "street".to_string()])
+        );
+        assert_eq!(s.text("IFD0:Orientation").as_deref(), Some("Rotate 90 CW"));
+        assert_eq!(s.text("IFD0:Artist").as_deref(), Some("Morii"));
+    }
+    let up = undo::plan_undo(&lab.store, &rep.op_id, lab.engines[0].version()).unwrap();
+    let urep = executor::start(
+        &mut lab.store,
+        &mut lab.engines,
+        &up,
+        &ExecOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(urep.status, OpStatus::Completed, "{urep:?}");
+    assert_eq!(lab.hashes(), lab.before);
+    lab.close();
+}
+
+/// File-system times (DECISIONS D-19), set by MoriMeta and never by ExifTool: alone they leave
+/// the content byte for byte; with a metadata field they are set on the written file; undo sets
+/// back the times the files had.
+#[test]
+fn file_times_are_set_and_set_back() {
+    use mm_domain::file_time::{FileTimeEdit, FileTimeTo};
+    use mm_domain::plan::FileTime;
+    use mm_domain::tags::TagEdit;
+    let Some(mut lab) = Lab::new("file-times", 2) else {
+        return;
+    };
+    let times = |p: &std::path::Path| {
+        let m = std::fs::metadata(p).unwrap();
+        (
+            mm_fs::to_filetime(m.modified().unwrap()).unwrap(),
+            mm_fs::to_filetime(m.created().unwrap()).unwrap(),
+        )
+    };
+    let original: Vec<(u64, u64)> = lab.files.iter().map(|p| times(p)).collect();
+    let none = mm_domain::rules::Preset {
+        schema_version: mm_domain::rules::PRESET_SCHEMA_VERSION,
+        name: "Times".into(),
+        rules: vec![],
+    };
+    let at = "2026:08:11 18:51:42+08:00";
+    let at_ft = 1_786_445_502 * 10_000_000 + 116_444_736_000_000_000u64;
+    let edits = [
+        FileTimeEdit {
+            which: FileTime::Modified,
+            to: FileTimeTo::At { time: at.into() },
+        },
+        FileTimeEdit {
+            which: FileTime::Created,
+            to: FileTimeTo::At {
+                time: "2026:08:10 09:00:00+08:00".into(),
+            },
+        },
+    ];
+    let staged = planner::Staged {
+        preset: &none,
+        tags: &[],
+        file_times: &edits,
+        time: None,
+    };
+    let plan = planner::plan_batch(
+        &mut lab.engines[0],
+        &lab.files,
+        &staged,
+        "Times",
+        &Default::default(),
+    )
+    .unwrap();
+    for e in &plan.entries {
+        assert_eq!(e.status, mm_domain::plan::EntryStatus::Ready, "{e:?}");
+        let fields: Vec<&str> = e.changes.iter().map(|c| c.field.as_str()).collect();
+        assert_eq!(fields, ["file_modified", "file_created"]);
+    }
+    let rep = executor::start(
+        &mut lab.store,
+        &mut lab.engines,
+        &plan,
+        &ExecOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(rep.status, OpStatus::Completed, "{rep:?}");
+    assert_eq!(lab.hashes(), lab.before, "the content is untouched");
+    let created_ft = at_ft - (33 * 3600 + 51 * 60 + 42) * 10_000_000;
+    for p in &lab.files {
+        assert_eq!(times(p), (at_ft, created_ft));
+    }
+    let up = undo::plan_undo(&lab.store, &rep.op_id, lab.engines[0].version()).unwrap();
+    let urep = executor::start(
+        &mut lab.store,
+        &mut lab.engines,
+        &up,
+        &ExecOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(urep.status, OpStatus::Completed, "{urep:?}");
+    assert_eq!(lab.hashes(), lab.before);
+    let now: Vec<(u64, u64)> = lab.files.iter().map(|p| times(p)).collect();
+    assert_eq!(now, original, "undo sets the times back");
+
+    // with a metadata field: the written file gets the time, undo restores content and time
+    let model = [TagEdit::Set {
+        tags: vec!["IFD0:Model".into()],
+        values: vec!["MoriMeta Test".into()],
+    }];
+    let staged = planner::Staged {
+        preset: &none,
+        tags: &model,
+        file_times: &edits[..1],
+        time: None,
+    };
+    let plan = planner::plan_batch(
+        &mut lab.engines[0],
+        &lab.files,
+        &staged,
+        "Model and time",
+        &Default::default(),
+    )
+    .unwrap();
+    let rep = executor::start(
+        &mut lab.store,
+        &mut lab.engines,
+        &plan,
+        &ExecOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(rep.status, OpStatus::Completed, "{rep:?}");
+    assert_ne!(lab.hashes(), lab.before);
+    for (p, o) in lab.files.iter().zip(&original) {
+        assert_eq!(times(p), (at_ft, o.1), "modified set, created kept");
+    }
+    let up = undo::plan_undo(&lab.store, &rep.op_id, lab.engines[0].version()).unwrap();
+    let urep = executor::start(
+        &mut lab.store,
+        &mut lab.engines,
+        &up,
+        &ExecOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(urep.status, OpStatus::Completed, "{urep:?}");
+    assert_eq!(lab.hashes(), lab.before);
+    for (p, o) in lab.files.iter().zip(&original) {
+        assert_eq!(times(p).0, o.0, "undo sets the modified time back");
+    }
     lab.close();
 }
 

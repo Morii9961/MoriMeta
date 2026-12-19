@@ -73,6 +73,7 @@ fn main() {
             cmd::import_dialog,
             cmd::scan_cancel,
             cmd::rescan,
+            cmd::set_row_tags,
             cmd::session_clear,
             cmd::asset_detail,
             cmd::asset_preview,

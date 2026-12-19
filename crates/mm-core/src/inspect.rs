@@ -414,6 +414,32 @@ pub struct Row {
     pub not_downloaded: bool,
     /// The file or its sidecar could not be read.
     pub error: Option<String>,
+    /// The values of the tags the table asked for (its extra columns), by the key asked for; a
+    /// tag the file does not have is left out.
+    pub tags: BTreeMap<String, String>,
+}
+
+/// Longest value kept for a table cell: a column shows one line, not a whole XMP history.
+const TAG_VALUE_MAX: usize = 300;
+
+/// One tag of a snapshot as a table cell: `Group:Tag` exactly, or a bare `Tag` in any group (the
+/// first, in key order); lists joined with "; "; binary values (`(Binary data …)`) left out.
+pub fn tag_value(snap: &Snapshot, key: &str) -> Option<String> {
+    let found = if key.contains(':') {
+        snap.list(key)
+    } else {
+        snap.keys()
+            .find(|k| k.rsplit(':').next() == Some(key))
+            .and_then(|k| snap.list(k))
+    }?;
+    let text = found.join("; ");
+    if text.starts_with("(Binary data") {
+        return None;
+    }
+    Some(match text.char_indices().nth(TAG_VALUE_MAX) {
+        Some((at, _)) => format!("{}…", &text[..at]),
+        None => text,
+    })
 }
 
 /// Files per streamed batch of rows.
@@ -421,11 +447,13 @@ const ROW_CHUNK: usize = 400;
 
 /// Library scan (ARCHITECTURE §6.1, SCREEN_SPEC 1#large): reads every file (and a RAW's sidecar)
 /// in batches, hands each batch of rows to `emit` as soon as it is read, reports progress and
-/// stops on cancel through `ctl`. Read-only: placeholders are never read.
+/// stops on cancel through `ctl`. Read-only: placeholders are never read. `tags` are the extra
+/// tags the table shows; a RAW's sidecar value wins over the RAW's own.
 pub fn scan_rows(
     engine: &mut Engine,
     paths: &[PathBuf],
     ctl: &PlanCtl,
+    tags: &[String],
     emit: &mut dyn FnMut(Vec<Row>),
 ) -> Result<(), CoreError> {
     let total = paths.len();
@@ -446,6 +474,7 @@ pub fn scan_rows(
                 lens: None,
                 not_downloaded: false,
                 error: None,
+                tags: BTreeMap::new(),
             };
             let p = match normalize(p) {
                 Ok(p) => p,
@@ -524,8 +553,45 @@ pub fn scan_rows(
             row.make = first(&["IFD0:Make"]);
             row.model = first(&["IFD0:Model"]);
             row.lens = first(&["ExifIFD:LensModel", "Composite:LensID", "XMP-aux:Lens"]);
+            row.tags = tags
+                .iter()
+                .filter_map(|k| {
+                    let v = sidecar
+                        .and_then(|sc| tag_value(sc, k))
+                        .or_else(|| tag_value(snap, k))?;
+                    Some((k.clone(), v))
+                })
+                .collect();
         }
         emit(rows);
     }
     ctl.report(crate::planner::PlanStage::Metadata, total, total)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn table_cells_by_exact_or_bare_tag_name() {
+        let s = Snapshot::from_json(&json!({
+            "ExifIFD:ISO": 250,
+            "IFD0:ModifyDate": "2026:10:25 20:27:12",
+            "XMP-dc:Subject": ["kyoto", "street"],
+            "IFD1:ThumbnailImage": "(Binary data 10519 bytes, use -b option to extract)",
+            "XMP-crs:History": "x".repeat(400),
+        }));
+        assert_eq!(tag_value(&s, "ExifIFD:ISO").as_deref(), Some("250"));
+        assert_eq!(tag_value(&s, "ISO").as_deref(), Some("250"));
+        assert_eq!(tag_value(&s, "IFD0:ISO"), None);
+        assert_eq!(
+            tag_value(&s, "XMP-dc:Subject").as_deref(),
+            Some("kyoto; street")
+        );
+        assert_eq!(tag_value(&s, "ThumbnailImage"), None);
+        let long = tag_value(&s, "XMP-crs:History").unwrap();
+        assert_eq!(long.chars().count(), TAG_VALUE_MAX + 1);
+        assert!(long.ends_with('…'));
+    }
 }

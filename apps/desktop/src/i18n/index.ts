@@ -49,6 +49,10 @@ export function fieldLabel(t: T, field: string): string {
       return t('field.capture_time')
     case 'gps':
       return t('field.gps')
+    case 'file_modified':
+      return t('col.file_modified')
+    case 'file_created':
+      return t('col.file_created')
     default:
       return field
   }

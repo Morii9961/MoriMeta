@@ -114,8 +114,7 @@ export function SettingsView() {
           </button>
         </div>
         {PAGES.map((p) => (
-          <button key={p.key} className={`kind-row${page === p.key ? ' on' : ''}`} onClick={() => setPage(p.key)}>
-            <span />
+          <button key={p.key} className={`kind-row plain${page === p.key ? ' on' : ''}`} onClick={() => setPage(p.key)}>
             <span>{t(p.label)}</span>
           </button>
         ))}
@@ -135,10 +134,10 @@ export function SettingsView() {
                   </button>
                 </div>
               </Row>
-              <Row label={t('set.theme')} tag="LOCKED" help={t('set.theme_help')}>
+              <Row label={t('set.theme')} tag={t('set.locked')} help={t('set.theme_help')}>
                 <span className="muted">{t('set.dark')}</span>
               </Row>
-              <Row label={t('set.startup')} tag="LOCKED" help={t('set.startup_help')}>
+              <Row label={t('set.startup')} tag={t('set.locked')} help={t('set.startup_help')}>
                 <span className="muted">{t('set.startup_value')}</span>
               </Row>
               <Row label={t('set.density')} help={t('set.density_help')}>
@@ -168,7 +167,7 @@ export function SettingsView() {
                   ))}
                 </div>
               </Row>
-              <Row label={t('set.close_during')} tag="LOCKED" help={t('set.close_during_help')}>
+              <Row label={t('set.close_during')} tag={t('set.locked')} help={t('set.close_during_help')}>
                 <span className="muted">{t('set.always_ask')}</span>
               </Row>
             </>
@@ -194,7 +193,7 @@ export function SettingsView() {
                   ))}
                 </div>
               </Row>
-              <Row label={t('set.time_display')} tag="LOCKED" help={t('set.time_display_help')}>
+              <Row label={t('set.time_display')} tag={t('set.locked')} help={t('set.time_display_help')}>
                 <span className="muted">{t('set.time_display_value')}</span>
               </Row>
               <Row label="ExifTool" help={info?.exiftool.package ?? ''}>
@@ -208,7 +207,7 @@ export function SettingsView() {
           )}
           {page === 'raw' && (
             <>
-              <Row label={t('set.raw_safe')} tag="LOCKED" help={t('set.raw_safe_help')}>
+              <Row label={t('set.raw_safe')} tag={t('set.locked')} help={t('set.raw_safe_help')}>
                 <span className="glyph-ok">● {t('set.on')}</span>
               </Row>
               <Row label={t('set.sidecar_naming')} help={t('set.sidecar_naming_help')}>
@@ -262,7 +261,7 @@ export function SettingsView() {
                   {info?.backup.free !== null && info?.backup.free !== undefined ? ` · ${t('status.free', { size: sizeText(info.backup.free) })}` : ''}
                 </span>
               </Row>
-              <Row label={t('set.backups_off')} tag="LOCKED" help={t('set.backups_off_help')}>
+              <Row label={t('set.backups_off')} tag={t('set.locked')} help={t('set.backups_off_help')}>
                 <span className="muted">{t('set.cannot_switch_off')}</span>
               </Row>
               <BackupsPanel />
@@ -310,7 +309,7 @@ export function SettingsView() {
           )}
           {page === 'updates' && (
             <>
-              <Row label={t('set.channel')} tag="LOCKED" help={t('set.channel_help')}>
+              <Row label={t('set.channel')} tag={t('set.locked')} help={t('set.channel_help')}>
                 <span className="muted">{t('set.channel_stable')}</span>
               </Row>
               <Row label={t('set.check_sends')}>
@@ -323,7 +322,7 @@ export function SettingsView() {
               <Row label={t('set.workers')} help={t('set.workers_help')}>
                 <TextSetting s={get('exec.workers')} onSaved={load} />
               </Row>
-              <Row label={t('set.verify')} tag="LOCKED" help={t('set.verify_help')}>
+              <Row label={t('set.verify')} tag={t('set.locked')} help={t('set.verify_help')}>
                 <span className="glyph-ok">✓ {t('set.always')}</span>
               </Row>
               <Row label={t('set.debug_log')} help={t('set.debug_log_help')}>

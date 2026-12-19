@@ -27,6 +27,7 @@ const row = (id: number, p: Partial<Row> = {}): Row => ({
   lens: null,
   not_downloaded: false,
   error: null,
+  tags: {},
   ...p,
 })
 

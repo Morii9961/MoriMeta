@@ -11,19 +11,19 @@
 .journal-entry:hover { background: var(--bg-hover); }
 .journal-entry.on { background: var(--select-row); }
 .journal-title { min-width: 0; }
-.journal-sub { grid-column: 3; font-size: 10.5px; }
+.journal-sub { grid-column: 3; font-size: 11px; }
 
 .history-head { flex: none; padding: 10px 12px; border-bottom: 1px solid var(--border-pane); background: var(--bg-app); display: flex; flex-direction: column; gap: 8px; }
 .history-title { display: flex; gap: 8px; align-items: baseline; }
 .history-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .history-files { background: var(--bg-table); }
-.hfile { display: grid; grid-template-columns: 44px 220px 90px 110px 1fr 200px; gap: 8px; min-height: 24px; align-items: center; padding: 0 10px; border-bottom: 1px solid var(--border-subtle); font-size: 11.5px; }
+.hfile { display: grid; grid-template-columns: 44px 220px 90px 110px 1fr 200px; gap: 8px; min-height: 24px; align-items: center; padding: 0 10px; border-bottom: 1px solid var(--border-subtle); font-size: 12px; }
 .hchanges { display: flex; gap: 12px; min-width: 0; overflow: hidden; white-space: nowrap; }
 .hchange { overflow: hidden; text-overflow: ellipsis; }
 .now-as_written { color: var(--ok); }
 .now-changed, .now-missing { color: var(--conflict); }
 .now-original, .now-not_downloaded, .now-unknown { color: var(--text-muted); }
-.history-id { font-size: 10.5px; margin-top: 6px; }
+.history-id { font-size: 11px; margin-top: 6px; }
 .undo-choices { list-style: none; margin: 12px 0; padding: 0; max-height: 300px; overflow: auto; }
 .undo-choices li { padding: 6px 0; border-bottom: 1px solid var(--border-subtle); }
 .undo-choices label { display: flex; gap: 8px; align-items: center; }

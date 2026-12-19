@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Development-only stand-in for the backend, used when the UI is opened in a plain browser
-// (`npm run dev`) to look at screens. It invents a small Session; it never touches files and is
-// not included in production builds (ipc/index.ts imports it only under import.meta.env.DEV).
+// (`npm run dev`) to look at screens. It invents a small Session, or a scene chosen in the URL
+// (mockScenes.ts); it never touches files and is not included in production builds (ipc/index.ts
+// imports it only under import.meta.env.DEV).
 
 import type { PresetInfo } from '../features/presets/model'
 import type {
@@ -20,6 +21,8 @@ import { createMockUpdates } from './mockUpdates'
 const mockUpdates = createMockUpdates()
 import { createMockSettings } from './mockSettings'
 const mockSettings = createMockSettings()
+import { BACKUP_PROBLEM, interruptedOps, mockAsset, mockRow, scene } from './mockScenes'
+if (scene.setupDone) mockSettings.set('ui.setup_done', 'true')
 import { createMockBackups } from './mockBackups'
 const mockBackups = createMockBackups()
 
@@ -29,63 +32,85 @@ const rows = new Map<number, Row>()
 const plans = new Map<string, { versions: PlanEntry[][]; view: PlanView }>()
 const history: OpSummary[] = [{ id: 'op-preview-history', kind: 'apply', title: 'Preview: copyright edit', status: 'completed_with_errors', created_ms: Date.now() - 86_400_000, finished_ms: Date.now() - 86_390_000, undo_of: null, undone_by: [], files: 3, states: { done: 2, failed: 1 }, changes: 3, keep: false, backups_pruned: false, backups_unavailable: false, undoable: true, rolled_back: 0, warnings: 0 }]
 
-const CAMERAS = [
-  ['NIKON CORPORATION', 'NIKON Z 8', 'NIKKOR Z 24-120mm f/4 S'],
-  ['NIKON CORPORATION', 'NIKON Z f', 'NIKKOR Z 40mm f/2'],
-  ['NIKON CORPORATION', 'NIKON D850', 'AF-S NIKKOR 70-200mm f/2.8E FL ED VR'],
-]
-
 function info(): AppInfo {
+  const backupProblem = scene.name === 'backup' ? BACKUP_PROBLEM : null
+  if (scene.files && !autoImported) {
+    autoImported = true
+    setTimeout(() => makeSession(scene.files), 0)
+  }
   return {
     version: '0.1.0',
     data_dir: 'D:\\MoriMeta-dev',
     launched: true,
     exiftool: { starting: false, version: '13.59', error: null, integrity: null, package: 'mock' },
-    startup: { recovered_files: 0, recovery_waiting: [], needs_decision: [], prunes_left: [], elevated: false, backup_problem: null, error: null },
+    startup: { recovered_files: 0, recovery_waiting: [], needs_decision: [], prunes_left: [], elevated: false, backup_problem: backupProblem, error: null },
     writes_refused: null,
-    backup: { root: 'D:\\MoriMeta-dev\\backups', bytes: 48_000_000, operations: history.length, free: 210_000_000_000, sync_warning: null, problem: null },
+    backup: { root: backupProblem ? 'E:\\MoriMeta Backups' : 'D:\\MoriMeta-dev\\backups', bytes: 48_000_000, operations: history.length, free: backupProblem ? 0 : 210_000_000_000, sync_warning: null, problem: backupProblem },
     dev: true,
   }
+}
+let autoImported = false
+
+/** Tags the table asked for (`set_row_tags`), as the backend reads them for a scanned file. */
+let rowTags: string[] = []
+
+function mockTags(k: number, a: Asset, make: string, model: string, lens: string): Record<string, string> {
+  const all: Record<string, string> = {
+    'System:FileModifyDate': `2026:10:${String(10 + (k % 18)).padStart(2, '0')} 20:${String((k * 3) % 60).padStart(2, '0')}:00+08:00`,
+    'System:FileCreateDate': `2026:09:${String(10 + (k % 5)).padStart(2, '0')} 21:00:00+08:00`,
+    'ExifIFD:CreateDate': `2026:09:${String(10 + (k % 5)).padStart(2, '0')} 1${k % 9}:00:00`,
+    'IFD0:ModifyDate': `2026:10:17 23:${String(k % 60).padStart(2, '0')}:59`,
+    'ExifIFD:OffsetTimeOriginal': '+09:00',
+    'IFD0:Make': make,
+    'IFD0:Model': model,
+    'ExifIFD:LensModel': lens,
+    'ExifIFD:LensMake': 'NIKON',
+    'IFD0:Software': 'Adobe Photoshop Camera Raw 16.2 (Windows)',
+    'ExifIFD:FNumber': ['4.0', '5.6', '2.8', '8.0'][k % 4],
+    'ExifIFD:ExposureTime': ['1/20', '1/250', '1/1000', '1/60'][k % 4],
+    'ExifIFD:ISO': String([250, 400, 100, 3200][k % 4]),
+    'ExifIFD:ExposureCompensation': ['-1.3', '0', '+0.7', '-0.3'][k % 4],
+    'ExifIFD:FocalLength': `${24 + (k % 9) * 10}.0 mm`,
+    'ExifIFD:FocalLengthIn35mmFormat': `${24 + (k % 9) * 10} mm`,
+    'ExifIFD:ExposureProgram': k % 2 ? 'Manual' : 'Aperture-priority AE',
+    'ExifIFD:MeteringMode': k % 3 ? 'Multi-segment' : 'Spot',
+    'ExifIFD:Flash': 'No Flash',
+    'ExifIFD:WhiteBalance': 'Auto',
+    'Composite:ImageSize': a.ext === 'NEF' ? '8256x5504' : '8256x4644',
+    'Composite:Megapixels': a.ext === 'NEF' ? '45.4' : '38.3',
+    'IFD0:Orientation': 'Horizontal (normal)',
+    'XMP-xmp:Rating': String(k % 6),
+    'XMP-crs:Exposure2012': (((k % 7) - 3) / 10).toFixed(2),
+  }
+  const out: Record<string, string> = {}
+  for (const t of rowTags) {
+    const key = t.includes(':') ? t : Object.keys(all).find((x) => x.endsWith(`:${t}`))
+    if (key && all[key] !== undefined) out[t] = all[key]
+  }
+  return out
 }
 
 function makeSession(n: number) {
   const start = assets.length
+  const large = n > 240
   const made: Asset[] = []
-  for (let i = 0; i < n; i++) {
-    const k = start + i
-    const raw = k % 3 === 0
-    const folder = k % 2 ? 'D:\\Photos\\2026-09 京都' : 'D:\\Photos\\2026-09 Hokkaido'
-    const name = `DSC_${String(4100 + k).padStart(4, '0')}.${raw ? 'NEF' : 'JPG'}`
-    made.push({ id: k + 1, path: `${folder}\\${name}`, name, folder, ext: raw ? 'NEF' : 'JPG', writable: k % 17 !== 5, size: raw ? 45_000_000 : 9_800_000 })
-  }
+  for (let i = 0; i < n; i++) made.push(mockAsset(start + i, n))
   assets.push(...made)
-  listener({ kind: 'imported', assets: made, summary: { added: n, read_only: 0, duplicates: 0, failed: [], other_files: 0, not_followed: 0, placeholders: 0, skipped_folders: 0, orphan_sidecars: 0, backup_files: 0 } })
+  const readOnly = made.filter((a) => !a.writable).length
+  listener({ kind: 'imported', assets: made, summary: { added: n, read_only: readOnly, duplicates: 0, failed: [], other_files: 0, not_followed: 0, placeholders: 0, skipped_folders: 0, orphan_sidecars: 0, backup_files: 0 } })
   let done = 0
+  // a large Session streams in bigger batches, like the real reader (400 files per batch)
+  const step = large ? 400 : 40
   const tick = () => {
-    const batch = made.slice(done, done + 40).map((a): Row => {
-      const k = a.id
-      const [make, model, lens] = CAMERAS[k % 3]
-      return {
-        id: a.id,
-        writes_to: a.ext === 'NEF' ? (k % 2 ? 'sidecar' : 'new_sidecar') : 'in_file',
-        creator: k % 4 === 0 ? null : k % 7 === 0 ? 'M. Mori' : 'Morii',
-        copyright: k % 3 === 1 ? null : '© 2026 Morii',
-        capture_time: `2026:09:${String(10 + (k % 5)).padStart(2, '0')} 1${k % 9}:${String((k * 7) % 60).padStart(2, '0')}:${String((k * 13) % 60).padStart(2, '0')}+09:00`,
-        gps: k % 5 === 0 ? null : `${(43.06 + k / 1000).toFixed(5)}, ${(141.35 + k / 1000).toFixed(5)}`,
-        conflicts: k % 11 === 0 ? ['creator'] : [],
-        invalid: [],
-        make,
-        model,
-        lens,
-        not_downloaded: false,
-        error: null,
-      }
+    const batch = made.slice(done, done + step).map((a) => {
+      const r = mockRow(a, large)
+      return { ...r, tags: mockTags(a.id, a, r.make ?? '', r.model ?? '', r.lens ?? '') }
     })
     for (const r of batch) rows.set(r.id, r)
     done += batch.length
     listener({ kind: 'rows', rows: batch })
     listener({ kind: 'scan_progress', done, total: made.length })
-    if (done < made.length) setTimeout(tick, 120)
+    if (done < made.length) setTimeout(tick, large ? 30 : 120)
     else listener({ kind: 'scan_done', cancelled: false, error: null })
   }
   setTimeout(tick, 200)
@@ -163,6 +188,11 @@ function planBatch(ids: number[], edit: BatchEdit): PlanView {
       const c = change('gps', r.gps, edit.gps.op === 'set' ? edit.gps.position : null)
       if (c) ch.push(c)
     }
+    for (const x of edit.tags ?? []) {
+      const now = x.tags.map((k) => r.tags?.[k]).find((v) => v !== undefined && v !== '') ?? null
+      const c = change(x.tags[0], now, x.op === 'set' ? x.values.join('; ') : null)
+      if (c) ch.push(c)
+    }
     if (edit.time) {
       const c = change('capture_time', r.capture_time, edit.time.mode === 'absolute' ? edit.time.to : `${r.capture_time} (${edit.time.mode})`)
       if (c) ch.push(c)
@@ -225,6 +255,16 @@ const handlers: Record<string, (a: Record<string, unknown>) => unknown> = {
   import_dialog: (a) => makeSession(a.kind === 'folder' ? folderSize() : 12),
   scan_cancel: () => undefined,
   rescan: () => undefined,
+  set_row_tags: (a) => {
+    rowTags = a.tags as string[]
+    // the backend reads every file again; the mock fills the new tags in at once
+    const next = [...rows.values()].map((r) => {
+      const as = assets.find((x) => x.id === r.id)!
+      return { ...r, tags: mockTags(r.id, as, r.make ?? '', r.model ?? '', r.lens ?? '') }
+    })
+    for (const r of next) rows.set(r.id, r)
+    if (next.length) listener({ kind: 'rows', rows: next })
+  },
   session_clear: () => {
     assets.length = 0
     rows.clear()
@@ -242,7 +282,7 @@ const handlers: Record<string, (a: Record<string, unknown>) => unknown> = {
         conflicting: r.conflicts.includes(f),
         error: null,
       })),
-      tags: { 'IFD0:Make': r.make, 'IFD0:Model': r.model, 'ExifIFD:LensModel': r.lens, 'ExifIFD:ISO': '400', 'ExifIFD:FNumber': '5.6', 'ExifIFD:ExposureTime': '1/250', 'ExifIFD:OffsetTimeOriginal': '+09:00', 'ExifIFD:CreateDate': r.capture_time?.slice(0, 19) ?? '' },
+      tags: { 'IFD0:Make': r.make, 'IFD0:Model': r.model, 'ExifIFD:LensModel': r.lens, 'ExifIFD:ISO': '400', 'ExifIFD:FNumber': '5.6', 'ExifIFD:ExposureTime': '1/250', 'ExifIFD:OffsetTimeOriginal': '+09:00', 'ExifIFD:CreateDate': r.capture_time?.slice(0, 19) ?? '', 'XMP-crs:Exposure2012': '-0.35', 'XMP-crs:Temperature': '5400', 'XMP-crs:Clarity2012': '+12', 'XMP-aux:ImageNumber': String(56000 + as.id) },
       sidecar_tags: null,
       // a few JPEGs carry the read-only attribute until it is cleared
       read_only: as.ext === 'JPG' && as.id % 37 === 5 && !roCleared.has(as.id),
@@ -275,7 +315,10 @@ const handlers: Record<string, (a: Record<string, unknown>) => unknown> = {
         return { ...e, changes: [...e.changes, c], excluded_changes: e.excluded_changes!.filter((x) => x !== c) }
       }),
     ),
-  plan_preflight: () => ({ rescan: [], backup: null, space: null, exiftool: null, ok: true, backup_warning: null }),
+  plan_preflight: () =>
+    scene.name === 'backup'
+      ? { rescan: [], backup: BACKUP_PROBLEM, space: null, exiftool: null, ok: false, backup_warning: null }
+      : { rescan: [], backup: null, space: null, exiftool: null, ok: true, backup_warning: null },
   plan_confirm: () => 'token',
   op_execute: (a) =>
     new Promise<OpReport>((ok) => {
@@ -367,7 +410,7 @@ const handlers: Record<string, (a: Record<string, unknown>) => unknown> = {
   clean_export: () => [],
   choose_backup_folder: () => null,
   now_vs_after: (a) => (a.seqs as number[]).map((s) => [s, s % 5 ? 'as_written' : 'changed']),
-  recovery_status: () => [],
+  recovery_status: () => interruptedOps(),
   recovery_dismiss: () => undefined,
   recovery_resume: () => undefined,
   recovery_keep: () => undefined,

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// DiffTable (DESIGN_SYSTEM): By file (34 px rows; ✓ · File · Writes to · one column per edited
-// field · notes) and By change (24 px rows; one row per change). Row checkbox excludes a file,
+// DiffTable (DESIGN_SYSTEM), direction 06: By file (24 px rows; ✓ · File · Writes to · one column per
+// edited field, "before → after" on one line · notes) and By change (24 px rows; one row per change). Row checkbox excludes a file,
 // a cell click excludes one change; unsupported and skipped cells are not toggleable.
 
 import { useRef, type KeyboardEvent } from 'react'
@@ -41,11 +41,12 @@ function ChangeCell({ c, excluded, dim, onToggle, disabled }: { c: FieldChange; 
       <span className={`mono dglyph ${GLYPH_CLASS[k]}`}>{GLYPH[k]}</span>
       <span className="dvals">
         {c.kind !== 'add' && (
-          <span className="mono dbefore" title={before}>
+          <span className={`code dbefore${before ? '' : ' none'}`} title={before}>
             {before || '—'}
           </span>
         )}
-        <span className={`mono dafter ${c.kind === 'add' ? 'glyph-add' : c.kind === 'remove' ? 'glyph-rem' : ''}`} title={after}>
+        {c.kind !== 'add' && c.kind !== 'remove' && <span className="darrow secondary" aria-hidden="true">→</span>}
+        <span className={`code dafter ${c.kind === 'add' ? 'glyph-add' : c.kind === 'remove' ? 'glyph-rem' : ''}`} title={after}>
           {c.kind === 'remove' ? t('preview.removed') : after}
         </span>
       </span>
@@ -75,7 +76,7 @@ export function DiffTable(p: Props) {
     }
   }
   const count = p.view === 'file' ? p.entries.length : changeRows.length
-  const height = p.view === 'file' ? 34 : 24
+  const height = 24
   const v = useVirtualizer({ count, getScrollElement: () => scroller.current, estimateSize: () => height, overscan: 16 })
 
   const index = p.entries.findIndex((e) => e.seq === p.focus)
@@ -101,7 +102,7 @@ export function DiffTable(p: Props) {
   }
 
   const fileHeader = (
-    <div className="dhead" style={{ gridTemplateColumns: `28px minmax(180px, 1.4fr) 104px repeat(${Math.max(1, fields.length)}, minmax(150px, 1fr)) minmax(160px, 1.2fr)` }}>
+    <div className="dhead" style={{ gridTemplateColumns: `28px minmax(150px, 1.2fr) 96px repeat(${Math.max(1, fields.length)}, minmax(150px, 1fr)) minmax(140px, 1fr)` }}>
       <span />
       <span>{t('col.name')}</span>
       <span>{t('col.writes_to')}</span>
@@ -118,7 +119,7 @@ export function DiffTable(p: Props) {
       {p.view === 'file' ? (
         fileHeader
       ) : (
-        <div className="dhead" style={{ gridTemplateColumns: '28px minmax(160px, 1.2fr) 110px 80px minmax(140px,1fr) minmax(140px,1fr) 104px minmax(160px,1.2fr)' }}>
+        <div className="dhead" style={{ gridTemplateColumns: '28px minmax(140px, 1.2fr) 100px 84px minmax(120px,1fr) minmax(120px,1fr) 96px minmax(140px,1fr)' }}>
           <span />
           <span>{t('col.name')}</span>
           <span>{t('preview.field')}</span>
@@ -144,7 +145,7 @@ export function DiffTable(p: Props) {
                 className={`drow file${vr.index % 2 ? ' alt' : ''}${e.excluded ? ' excluded' : ''}${p.focus === e.seq ? ' focused' : ''}${kinds.has('warning') ? ' warn' : ''}`}
                 style={{
                   transform: `translateY(${vr.start}px)`,
-                  gridTemplateColumns: `28px minmax(180px, 1.4fr) 104px repeat(${Math.max(1, fields.length)}, minmax(150px, 1fr)) minmax(160px, 1.2fr)`,
+                  gridTemplateColumns: `28px minmax(150px, 1.2fr) 96px repeat(${Math.max(1, fields.length)}, minmax(150px, 1fr)) minmax(140px, 1fr)`,
                 }}
                 onMouseDown={() => p.onFocus(e.seq)}
               >
@@ -211,7 +212,7 @@ export function DiffTable(p: Props) {
               className={`drow change${vr.index % 2 ? ' alt' : ''}${r.excluded ? ' excluded' : ''}${p.focus === r.e.seq ? ' focused' : ''}`}
               style={{
                 transform: `translateY(${vr.start}px)`,
-                gridTemplateColumns: '28px minmax(160px, 1.2fr) 110px 80px minmax(140px,1fr) minmax(140px,1fr) 104px minmax(160px,1.2fr)',
+                gridTemplateColumns: '28px minmax(140px, 1.2fr) 100px 84px minmax(120px,1fr) minmax(120px,1fr) 96px minmax(140px,1fr)',
               }}
               onMouseDown={() => p.onFocus(r.e.seq)}
               onClick={() => {
@@ -236,10 +237,10 @@ export function DiffTable(p: Props) {
               </span>
               <span>{r.c ? fieldLabel(t, r.c.field) : ''}</span>
               <span className={k ? GLYPH_CLASS[k] : st.cls}>{k ? `${GLYPH[k]} ${t(`kind.${k}` as MessageKey)}` : ''}</span>
-              <span className="mono ellipsis dbefore-plain" title={r.c ? valueText(r.c.before) : ''}>
+              <span className="code ellipsis dbefore-plain" title={r.c ? valueText(r.c.before) : ''}>
                 {r.c ? valueText(r.c.before) || '—' : ''}
               </span>
-              <span className={`mono ellipsis ${r.c?.kind === 'remove' ? 'glyph-rem' : ''}`} title={r.c ? valueText(r.c.after) : ''}>
+              <span className={`code ellipsis ${r.c?.kind === 'remove' ? 'glyph-rem' : ''}`} title={r.c ? valueText(r.c.after) : ''}>
                 {r.c ? (r.c.kind === 'remove' ? t('preview.removed') : valueText(r.c.after)) : ''}
               </span>
               <span className="secondary ellipsis">{r.first ? t(`writes.${r.e.target}` as MessageKey) : ''}</span>

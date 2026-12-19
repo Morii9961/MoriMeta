@@ -14,7 +14,7 @@ import { TimePreview } from '../inspector/TimePreview'
 import { api } from '../../ipc'
 import { ColumnChooser } from './ColumnChooser'
 import { ConditionRow } from './Conditions'
-import { COLUMNS } from './data'
+import { columnLabel, columnOf } from './data'
 import { etaParts, scanSecondsLeft } from './scanEta'
 import './library.css'
 
@@ -27,7 +27,6 @@ export function LibraryView() {
   const timeToolsOpen = useApp((s) => s.timeToolsOpen)
   const assets = useApp((s) => s.assets)
   const scan = useApp((s) => s.scan)
-  const selection = useApp((s) => s.selection)
   const search = useApp((s) => s.search)
   const facets = useApp((s) => s.facets)
   const clearFacets = useApp((s) => s.clearFacets)
@@ -44,7 +43,7 @@ export function LibraryView() {
     setSearch('')
     setConditions([])
   }
-  const groupCol = COLUMNS.find((c) => c.key === groupBy)
+  const groupCol = groupBy ? columnOf(groupBy) : undefined
   // time left: measured from when this scan started (SCREEN_SPEC 1#large)
   const scanStart = useRef<{ ms: number; done: number } | null>(null)
   if (!scan.running) scanStart.current = null
@@ -63,12 +62,8 @@ export function LibraryView() {
       )}
       <div className="pane-primary">
         <div className="table-toolbar">
-          <span className="mono strong">
-            {filtered
-              ? t('table.count_filtered', { shown: visible.length, n: assets.length })
-              : t('table.count', { n: assets.length })}
-          </span>
-          {selection.size > 0 && <span className="mono secondary">· {t('table.selected', { n: selection.size })}</span>}
+          {/* the totals and the selection are in the status bar; here only what a filter hides */}
+          {filtered && <span className="mono strong">{t('table.count_filtered', { shown: visible.length.toLocaleString(), n: assets.length.toLocaleString() })}</span>}
           {filtered && (
             <button className="link" onClick={clearAll}>
               {t('table.clear_filter')}
@@ -76,14 +71,13 @@ export function LibraryView() {
           )}
           {groupCol && (
             <span className="group-chip">
-              {t('cols.grouped_by', { name: t(groupCol.label) })}
+              {t('cols.grouped_by', { name: columnLabel(t, groupCol.key) })}
               <button className="btn plain tiny" aria-label={t('cols.ungroup')} onClick={() => setGroupBy(null)}>
                 ×
               </button>
             </span>
           )}
           <div className="toolbar-spacer" />
-          <span className="faint">{t('table.hint')}</span>
           {assets.length > 0 && (
             <>
               <button className="btn small plain" onClick={() => useApp.setState({ addingCondition: true })}>

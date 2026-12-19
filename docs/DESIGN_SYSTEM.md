@@ -1,5 +1,7 @@
 # MoriMeta — Design System (canonical)
 
+> Colours, type and sizes superseded on 2026-11-01 by the root [`DESIGN.md`](../DESIGN.md). Component behaviour below still applies.
+
 FROZEN · v1.0. Visual specimens: `MoriMeta A2 Design System.dc.html`. Values are px at 100% Windows scaling.
 
 ---

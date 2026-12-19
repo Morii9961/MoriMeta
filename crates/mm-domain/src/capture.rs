@@ -256,7 +256,7 @@ pub fn plan(
             snap.text(tag).as_deref() != values.first().map(String::as_str)
         }
         TagOp::Delete { tag } => snap.contains(tag),
-        TagOp::UpdateIptcDigest => true,
+        TagOp::UpdateIptcDigest | TagOp::FileTime { .. } => true,
     };
     let keep: Vec<bool> = ops.iter().map(changes).collect();
     let mut k = keep.iter();

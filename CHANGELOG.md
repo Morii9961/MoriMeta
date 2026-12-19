@@ -6,6 +6,10 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
 
 No version has been released yet. The first public preview will be unsigned (DECISIONS D-2) and will list here what it contains and what has not been verified (DECISIONS D-13).
 
+### Changed
+
+- New interface: neutral grey panels, one blue accent, tabbed panel groups, Source Sans 3, text at 11 to 14 px. Behaviour is unchanged.
+
 ### Added
 
 - Safe metadata writing core: every write is planned, previewed, backed up, verified (V1–V6) and recorded in a crash-safe Journal; interrupted operations are recovered at the next launch; every operation can be undone byte for byte.

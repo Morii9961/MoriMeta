@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use mm_domain::plan::{
-    EntryAction, EntryStatus, Fingerprint, Plan, PlanEntry, PlanKind, PlanSource,
+    EntryAction, EntryStatus, Fingerprint, Plan, PlanEntry, PlanKind, PlanSource, TagOp,
 };
 use mm_store::{FileRow, FileState, Store};
 
@@ -24,6 +24,20 @@ pub fn plan_undo(store: &Store, op_id: &str, exiftool_version: &str) -> Result<P
         )));
     }
     crate::require_backups_present(store, op_id)?;
+    // the file times the Operation set, by entry, to set back (DECISIONS D-19)
+    let done: Plan = serde_json::from_str(&op.plan_json)
+        .map_err(|e| CoreError::Internal(format!("plan of {op_id}: {e}")))?;
+    let times_of = |seq: u32| -> Vec<TagOp> {
+        let Some(e) = done.entries.iter().find(|e| e.seq == seq) else {
+            return vec![];
+        };
+        let ops = match &e.action {
+            Some(EntryAction::Write { ops, .. }) => ops,
+            Some(EntryAction::Restore { times, .. }) => times,
+            _ => return vec![],
+        };
+        ops.iter().filter_map(TagOp::reversed).collect()
+    };
     let mut entries = Vec::new();
     for f in store.files(op_id)? {
         let kept = f.state == FileState::Conflict
@@ -35,7 +49,10 @@ pub fn plan_undo(store: &Store, op_id: &str, exiftool_version: &str) -> Result<P
         }
         let seq = entries.len() as u32;
         let decided = if kept { undo_kept(&f)? } else { undo_one(&f)? };
-        if let Some((status, fingerprint, action, mut notes)) = decided {
+        if let Some((status, fingerprint, mut action, mut notes)) = decided {
+            if let Some(EntryAction::Restore { times, .. }) = &mut action {
+                *times = times_of(f.seq);
+            }
             let conflict = notes.iter().any(|n| n == FORCED_NOTE)
                 || matches!(&status, EntryStatus::Blocked(r) if r.contains("conflict"));
             if conflict {
@@ -170,6 +187,7 @@ fn undo_one(f: &FileRow) -> Result<Option<Decision>, CoreError> {
                     backup: f.backup_path.clone(),
                     h0,
                     h1,
+                    times: vec![],
                 }),
                 vec!["restore the backup made before the operation".into()],
             )
@@ -193,6 +211,7 @@ fn undo_one(f: &FileRow) -> Result<Option<Decision>, CoreError> {
                 backup: f.backup_path.clone(),
                 h0,
                 h1: now,
+                times: vec![],
             }),
             vec![FORCED_NOTE.into()],
         )
@@ -250,6 +269,7 @@ fn undo_kept(f: &FileRow) -> Result<Option<Decision>, CoreError> {
                 backup: f.backup_path.clone(),
                 h0,
                 h1: now,
+                times: vec![],
             }),
             vec![FORCED_NOTE.into()],
         )

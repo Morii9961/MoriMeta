@@ -12,6 +12,7 @@ import type {
   OpReport,
   PlanView,
   Row,
+  TagEdit,
 } from '../ipc/types'
 import { detectLang, type Lang } from '../i18n'
 import {
@@ -125,6 +126,9 @@ interface AppState {
 
   stageEdit: (e: Partial<BatchEdit>) => void
   unstage: (field: keyof BatchEdit) => void
+  /** Stage a field picked by its tags, replacing what was staged for the same field. */
+  stageTag: (e: TagEdit) => void
+  unstageTag: (field: string) => void
   discardStaged: () => void
   setStage: (s: Stage) => void
 
@@ -276,6 +280,15 @@ export const useApp = create<AppState>((set) => ({
       delete next[field]
       return { staged: next }
     }),
+  stageTag: (e) =>
+    set((s) => ({ staged: { ...s.staged, tags: [...(s.staged.tags ?? []).filter((x) => x.tags[0] !== e.tags[0]), e] } })),
+  unstageTag: (field) =>
+    set((s) => {
+      const tags = (s.staged.tags ?? []).filter((x) => x.tags[0] !== field)
+      const next: BatchEdit = { ...s.staged, tags }
+      if (!tags.length) delete next.tags
+      return { staged: next }
+    }),
   discardStaged: () => set((s) => ({ staged: {}, stagedGen: s.stagedGen + 1 })),
   setStage: (stage) => set({ stage }),
 
@@ -286,7 +299,7 @@ export const useApp = create<AppState>((set) => ({
 
 /** How many fields are staged (the Preview button turns accent when > 0). */
 export function stagedCount(e: BatchEdit): number {
-  return (['creator', 'copyright', 'gps', 'time'] as const).filter((k) => e[k] !== undefined).length
+  return (['creator', 'copyright', 'gps', 'time'] as const).filter((k) => e[k] !== undefined).length + (e.tags?.length ?? 0) + (e.file_times?.length ?? 0)
 }
 
 /** Whether an operation locks editing (DESIGN_SYSTEM AppShell `locked`). */

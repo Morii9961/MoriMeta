@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// MenuBar (28 px, DESIGN.md §3): File · Edit · View · Tools · Help.
+// MenuBar (24 px, DESIGN.md §3): File · Edit · View · Tools · Help.
 
 import { useEffect, useRef, useState } from 'react'
 import { useApp, isLocked } from '../state/store'
@@ -148,7 +148,6 @@ export function MenuBar() {
           )}
         </div>
       ))}
-      <div className="menubar-title ellipsis">{t('app.title')}</div>
     </div>
   )
 }

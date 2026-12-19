@@ -41,7 +41,7 @@ export function applyDensity(p: UiPrefs): void {
   document.documentElement.dataset.density = p.density
 }
 
-/** Table row height for the density (DESIGN_SYSTEM MetadataTable: 22 px compact). */
+/** Table row height for the density (direction 06: 24 px compact, 28 px comfortable; keep in step with --h-row). */
 export function rowHeight(d: Density): number {
-  return d === 'comfortable' ? 26 : 22
+  return d === 'comfortable' ? 28 : 24
 }

@@ -58,7 +58,7 @@ export function RawSafePopover({ onClose }: { onClose: () => void }) {
   return (
     <div className="popover raw-popover" ref={ref} tabIndex={-1} role="dialog" aria-label={t('raw.title')}>
       <div className="popover-title">
-        <span className="glyph-ok">●</span> {t('raw.title')} <span className="tag">LOCKED</span>
+        <span className="glyph-ok">●</span> {t('raw.title')} <span className="tag">{t('set.locked')}</span>
       </div>
       <p className="note">{t('raw.lead')}</p>
       <div className="section-label">{t('raw.session')}</div>

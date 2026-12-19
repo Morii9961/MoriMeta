@@ -31,6 +31,13 @@ pub enum TagOp {
     },
     /// `-Photoshop:IPTCDigest=new` (digest of the IPTC written in the same command).
     UpdateIptcDigest,
+    /// A file-system time, set by MoriMeta when it commits the file and never passed to ExifTool
+    /// (DECISIONS D-19): `to` and the time it had, `from` (FILETIME, 100 ns since 1601 UTC).
+    FileTime {
+        which: FileTime,
+        to: u64,
+        from: u64,
+    },
 }
 
 impl TagOp {
@@ -38,8 +45,35 @@ impl TagOp {
         match self {
             TagOp::Set { tag, .. } | TagOp::Delete { tag } => tag,
             TagOp::UpdateIptcDigest => "Photoshop:IPTCDigest",
+            TagOp::FileTime {
+                which: FileTime::Modified,
+                ..
+            } => "System:FileModifyDate",
+            TagOp::FileTime {
+                which: FileTime::Created,
+                ..
+            } => "System:FileCreateDate",
         }
     }
+
+    /// The same file time set back (undo).
+    pub fn reversed(&self) -> Option<TagOp> {
+        match *self {
+            TagOp::FileTime { which, to, from } => Some(TagOp::FileTime {
+                which,
+                to: from,
+                from: to,
+            }),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FileTime {
+    Modified,
+    Created,
 }
 
 /// The key under which ExifTool reads back what `write_tag` writes. A language-alternative
@@ -82,7 +116,7 @@ pub struct FieldPart {
 }
 
 /// The shares of the ready fields, when there are several (one field has nothing to split).
-pub fn field_parts(fields: &[(&str, FieldPlan)]) -> Vec<FieldPart> {
+pub fn field_parts<S: AsRef<str>>(fields: &[(S, FieldPlan)]) -> Vec<FieldPart> {
     let ready: Vec<FieldPart> = fields
         .iter()
         .filter(|(_, f)| f.status == EntryStatus::Ready)
@@ -111,7 +145,7 @@ pub struct MergedPlan {
 /// written together; a blocked or unsupported field is left out with a note, so that one missing
 /// value does not stop the others (PRODUCT_SPEC §6.9). The file is blocked only when no field is
 /// ready and one is blocked. A single field keeps its own status and notes unchanged.
-pub fn merge(mut fields: Vec<(&str, FieldPlan)>) -> MergedPlan {
+pub fn merge<S: AsRef<str>>(mut fields: Vec<(S, FieldPlan)>) -> MergedPlan {
     if fields.len() == 1 {
         let (_, f) = fields.remove(0);
         return MergedPlan {
@@ -133,6 +167,7 @@ pub fn merge(mut fields: Vec<(&str, FieldPlan)>) -> MergedPlan {
     let mut blocked: Vec<String> = vec![];
     let mut unsupported: Vec<String> = vec![];
     for (label, f) in fields {
+        let label = label.as_ref();
         m.notes.extend(f.notes);
         match f.status {
             EntryStatus::Ready => {
@@ -194,6 +229,12 @@ pub enum Expect {
     },
     /// IPTCDigest present and matching the IPTC block (no "not current" warning).
     IptcDigestCurrent,
+    /// Values as the user typed them, for a field picked by its tag: equal, or a typed number
+    /// read back with its unit (`tags::same_value`).
+    Matches {
+        tag: String,
+        values: Vec<String>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -235,6 +276,9 @@ pub enum EntryAction {
         backup: String,
         h0: String,
         h1: String,
+        /// File times the undone Operation set, set back ([`TagOp::FileTime`] only).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        times: Vec<TagOp>,
     },
     /// Undo of a file that was deleted or moved after the operation (SAFETY_MODEL §7.2): create
     /// it again at its path from the verified backup `backup` (content hash `h0`, `size` bytes).
@@ -333,6 +377,12 @@ pub enum PlanSource {
     /// Preset, and a capture-time tool over the whole selection.
     Batch {
         preset: crate::rules::Preset,
+        /// Fields picked by their tags (DECISIONS D-19).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        tags: Vec<crate::tags::TagEdit>,
+        /// File-system times (DECISIONS D-19).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        file_times: Vec<crate::file_time::FileTimeEdit>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         time: Option<TimeSpec>,
         #[serde(default = "yes")]

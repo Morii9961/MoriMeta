@@ -347,6 +347,27 @@ pub fn flush_path(p: &Path) -> io::Result<()> {
 
 pub type Hash = [u8; 32];
 
+/// 100-ns intervals from 1601-01-01 (FILETIME) to 1970-01-01.
+const UNIX_IN_FILETIME: u64 = 116_444_736_000_000_000;
+
+/// A file time as a Windows FILETIME (100 ns since 1601 UTC); None before 1970.
+pub fn to_filetime(t: std::time::SystemTime) -> Option<u64> {
+    let since = t.duration_since(std::time::UNIX_EPOCH).ok()?;
+    u64::try_from(since.as_nanos() / 100)
+        .ok()?
+        .checked_add(UNIX_IN_FILETIME)
+}
+
+/// A Windows FILETIME as a time the standard library sets on a file.
+pub fn from_filetime(ft: u64) -> std::time::SystemTime {
+    let d = |ticks: u64| std::time::Duration::from_nanos(ticks.saturating_mul(100));
+    if ft >= UNIX_IN_FILETIME {
+        std::time::UNIX_EPOCH + d(ft - UNIX_IN_FILETIME)
+    } else {
+        std::time::UNIX_EPOCH - d(UNIX_IN_FILETIME - ft)
+    }
+}
+
 pub fn hex(h: &Hash) -> String {
     h.iter().map(|b| format!("{b:02x}")).collect()
 }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// MetadataTable (DESIGN_SYSTEM): virtualised, 22 px zebra rows, frozen flags + name columns,
+// MetadataTable (DESIGN_SYSTEM): virtualised, 22 px zebra rows, a frozen name column,
 // multi-level sort (click; Shift-click adds a level), selection with the mouse and the keyboard
 // (INTERACTION_SPEC §18 Table). Values are plain text; unread values show "…", empty ones "—".
 // SCREEN_SPEC 1#sort / 1#columns: rows grouped by a column (24 px group rows with a count), a
@@ -9,13 +9,12 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, 
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { useApp } from '../../state/store'
 import { useT, type T } from '../../i18n'
-import { COLUMNS, flagsOf, middleTruncate, type Item } from './data'
+import { columnLabel, flagsOf, middleTruncate, type Item } from './data'
 import { clampWidth, itemsInOrder, visibleColumns, withGroups } from './layout'
 import { rowHeight } from '../../app/uiPrefs'
 import { PopupMenu } from '../../components/PopupMenu'
 
 const GROUP_ROW = 24
-const FLAGS_W = 64
 
 function cellText(t: T, key: string, v: string | null | undefined): { text: string; cls: string } {
   if (v === undefined) return { text: '…', cls: 'faint' }
@@ -73,7 +72,7 @@ export function MetadataTable({ items, onColumns }: { items: Item[]; onColumns: 
     const at = display.findIndex((d) => d.kind === 'item' && !d.it.row)
     return at < 0 ? null : at / display.length
   }, [scanning, display])
-  const width = FLAGS_W + columns.reduce((a, c) => a + (resizing?.key === c.key ? resizing.to : c.width), 0)
+  const width = columns.reduce((a, c) => a + (resizing?.key === c.key ? resizing.to : c.width), 0)
   const index = useMemo(() => new Map(ordered.map((it, i) => [it.asset.id, i])), [ordered])
   const row = useMemo(() => new Map(display.map((d, i) => [d.kind === 'item' ? d.it.asset.id : -1 - i, i])), [display])
 
@@ -208,7 +207,7 @@ export function MetadataTable({ items, onColumns }: { items: Item[]; onColumns: 
   }
 
   const menuItems = (key: string) => {
-    const label = t(COLUMNS.find((c) => c.key === key)!.label)
+    const label = columnLabel(t, key)
     const items: { text: string; run: () => void; disabled?: boolean; checked?: boolean }[] = [
       { text: t('cols.sort_asc'), run: () => setSort([{ key, dir: 1 }]) },
       { text: t('cols.sort_desc'), run: () => setSort([{ key, dir: -1 }]) },
@@ -219,7 +218,7 @@ export function MetadataTable({ items, onColumns }: { items: Item[]; onColumns: 
       },
       groupBy === key
         ? { text: t('cols.ungroup'), run: () => setGroupBy(null), checked: true }
-        : { text: t('cols.group_by', { name: label }), run: () => setGroupBy(key), disabled: key === 'name' || key === 'size' },
+        : { text: t('cols.group_by', { name: label }), run: () => setGroupBy(key), disabled: key === 'name' || key === 'size' || key === 'flags' },
       {
         text: t('cols.hide', { name: label }),
         run: () => setLayout({ ...layout, hidden: [...layout.hidden, key] }),
@@ -244,9 +243,6 @@ export function MetadataTable({ items, onColumns }: { items: Item[]; onColumns: 
     >
       <div className="mtable-inner" style={{ width, height: v.getTotalSize() + 24 }}>
         <div className="mtable-header" role="row" style={{ width }}>
-          <div className="mth frozen" style={{ width: FLAGS_W, left: 0 }} role="columnheader">
-            <span className="secondary">{t('col.flags')}</span>
-          </div>
           {columns.map((c, i) => {
             const w = resizing?.key === c.key ? resizing.to : c.width
             return (
@@ -255,22 +251,22 @@ export function MetadataTable({ items, onColumns }: { items: Item[]; onColumns: 
                 role="columnheader"
                 aria-sort={sort[0]?.key === c.key ? (sort[0].dir === 1 ? 'ascending' : 'descending') : undefined}
                 className={`mth${i === 0 ? ' frozen frozen-edge' : ''}${sort.some((s) => s.key === c.key) ? ' sorted' : ''}${i === columns.length - 1 ? ' flex' : ''}`}
-                style={{ width: w, left: i === 0 ? FLAGS_W : undefined, textAlign: c.align }}
+                style={{ width: w, left: i === 0 ? 0 : undefined, textAlign: c.align }}
                 onClick={(e) => onHeader(e, c.key)}
                 onContextMenu={(e) => {
                   e.preventDefault()
                   setMenu({ key: c.key, x: e.clientX, y: e.clientY })
                 }}
-                title={t('table.sort_hint')}
+                title={[c.key === 'flags' ? t('col.flags_hint') : c.label ? null : c.title, t('table.sort_hint')].filter(Boolean).join('\n')}
               >
-                <span className="ellipsis">{t(c.label)}</span>
+                <span className="ellipsis">{columnLabel(t, c.key)}</span>
                 {groupBy === c.key && <span className="group-mark" title={t('cols.grouped')}>⊟</span>}
                 {sortMark(c.key)}
                 <span
                   className="col-resize"
                   role="separator"
                   aria-orientation="vertical"
-                  aria-label={t('cols.resize', { name: t(c.label) })}
+                  aria-label={t('cols.resize', { name: columnLabel(t, c.key) })}
                   onMouseDown={(e) => startResize(e, c.key, c.width)}
                   onClick={(e) => e.stopPropagation()}
                 />
@@ -281,7 +277,6 @@ export function MetadataTable({ items, onColumns }: { items: Item[]; onColumns: 
         {v.getVirtualItems().map((vr) => {
           const d = display[vr.index]
           if (d.kind === 'group') {
-            const col = COLUMNS.find((c) => c.key === groupBy)
             const { text } = cellText(t, groupBy ?? '', d.label)
             return (
               <div
@@ -291,7 +286,7 @@ export function MetadataTable({ items, onColumns }: { items: Item[]; onColumns: 
                 style={{ transform: `translateY(${vr.start + 24}px)`, width, height: GROUP_ROW }}
               >
                 <div className="mtd group-cell" role="gridcell">
-                  <span className="secondary">{col ? t(col.label) : ''}</span>
+                  <span className="secondary">{groupBy ? columnLabel(t, groupBy) : ''}</span>
                   <span className="mono strong">{text}</span>
                   <span className="mono faint">{d.count}</span>
                 </div>
@@ -302,7 +297,6 @@ export function MetadataTable({ items, onColumns }: { items: Item[]; onColumns: 
           const id = it.asset.id
           const selected = selection.has(id)
           const focused = focus === id
-          const flags = flagsOf(it)
           return (
             <div
               key={id}
@@ -315,24 +309,29 @@ export function MetadataTable({ items, onColumns }: { items: Item[]; onColumns: 
               }}
               onDoubleClick={() => useApp.getState().inspectorOpen || useApp.getState().toggleInspector()}
             >
-              <div className="mtd frozen flags" style={{ width: FLAGS_W, left: 0 }} role="gridcell">
-                {flags.map((f) => (
-                  <span key={f.text} className={`flag ${f.tone}`}>
-                    {f.text}
-                  </span>
-                ))}
-              </div>
               {columns.map((c, i) => {
+                const w = resizing?.key === c.key ? resizing.to : c.width
+                const edge = `${i === 0 ? ' frozen frozen-edge' : ''}${i === columns.length - 1 ? ' flex' : ''}`
+                if (c.key === 'flags') {
+                  return (
+                    <div key={c.key} role="gridcell" className={`mtd flags${edge}`} style={{ width: w, left: i === 0 ? 0 : undefined }}>
+                      {flagsOf(it).map((f) => (
+                        <span key={f.text} className={`flag ${f.tone}`} title={t(f.tone === 'warn' ? 'flag.conf' : f.tone === 'info' ? 'flag.cloud' : 'flag.bad_meta')}>
+                          {f.text}
+                        </span>
+                      ))}
+                    </div>
+                  )
+                }
                 const raw = c.value(it)
                 const { text, cls } = cellText(t, c.key, raw)
-                const w = resizing?.key === c.key ? resizing.to : c.width
                 const shown = c.key === 'name' ? middleTruncate(text, Math.max(8, Math.floor(w / 6.8))) : text
                 return (
                   <div
                     key={c.key}
                     role="gridcell"
-                    className={`mtd${c.mono ? ' mono' : ''}${i === 0 ? ' frozen frozen-edge' : ''}${i === columns.length - 1 ? ' flex' : ''} ${cls}`}
-                    style={{ width: w, left: i === 0 ? FLAGS_W : undefined, textAlign: c.align }}
+                    className={`mtd${c.mono ? ' mono' : ''}${edge} ${cls}`}
+                    style={{ width: w, left: i === 0 ? 0 : undefined, textAlign: c.align }}
                     title={text !== shown || text.length > 24 ? text : undefined}
                   >
                     {shown}
@@ -345,7 +344,7 @@ export function MetadataTable({ items, onColumns }: { items: Item[]; onColumns: 
       </div>
       {resizing && (
         <div className="resize-readout mono" role="status">
-          {t(COLUMNS.find((c) => c.key === resizing.key)!.label)} · {resizing.from} → {resizing.to} px
+          {columnLabel(t, resizing.key)} · {resizing.from} → {resizing.to} px
         </div>
       )}
       {menu && <PopupMenu className="header-menu" x={menu.x} y={menu.y} items={menuItems(menu.key)} onClose={closeMenu} />}

@@ -47,3 +47,6 @@ __pycache__/
 /research/spikes/s5-ui/src-tauri/target/
 /research/spikes/s5-ui/src-tauri/gen/
 /research/spikes/s5-ui/src-tauri/icons/icon.ico
+
+# design exploration scratch (screenshots, recon, review page)
+/.design/

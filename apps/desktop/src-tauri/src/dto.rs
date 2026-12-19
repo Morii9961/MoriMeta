@@ -129,6 +129,8 @@ pub struct RowDto {
     pub lens: Option<String>,
     pub not_downloaded: bool,
     pub error: Option<String>,
+    /// The extra tags the table asked for (`set_row_tags`), by key.
+    pub tags: std::collections::BTreeMap<String, String>,
 }
 
 impl RowDto {
@@ -163,6 +165,7 @@ impl RowDto {
             lens: r.lens.clone(),
             not_downloaded: r.not_downloaded,
             error: r.error.clone(),
+            tags: r.tags.clone(),
         }
     }
 }
@@ -173,6 +176,12 @@ pub struct BatchEditDto {
     pub creator: Option<ListEdit>,
     pub copyright: Option<TextEdit>,
     pub gps: Option<GpsEditDto>,
+    /// Fields picked by their tags (DECISIONS D-19).
+    #[serde(default)]
+    pub tags: Vec<mm_domain::tags::TagEdit>,
+    /// File-system times (DECISIONS D-19).
+    #[serde(default)]
+    pub file_times: Vec<mm_domain::file_time::FileTimeEdit>,
     pub time: Option<TimeEditDto>,
     /// Also change the digitized time (EXIF CreateDate), on by default.
     #[serde(default = "yes")]

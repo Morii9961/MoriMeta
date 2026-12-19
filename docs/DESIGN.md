@@ -1,5 +1,7 @@
 # MoriMeta — Design (canonical)
 
+> Visual language superseded on 2026-11-01 by the root [`DESIGN.md`](../DESIGN.md). The behaviour below still applies.
+
 **Status:** FROZEN · v1.0 · Direction A, Professional Darkroom
 **Audience:** implementers (Claude Code / Sol). This file and the three companion specs are the implementation reference.
 

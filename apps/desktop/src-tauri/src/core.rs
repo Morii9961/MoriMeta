@@ -41,6 +41,8 @@ pub struct Core {
     /// The frontend's event channel (`subscribe`).
     pub events: Mutex<Option<Channel<AppEvent>>>,
     pub scan_cancel: Mutex<Option<Arc<AtomicBool>>>,
+    /// The tags the Library table shows beyond its fixed columns (`set_row_tags`).
+    pub row_tags: Mutex<Vec<String>>,
     pub plan_cancel: Mutex<Option<Arc<AtomicBool>>>,
     pub exec_cancel: Mutex<Option<Arc<AtomicBool>>>,
     /// The Clean Export Preview the user is looking at.
@@ -212,6 +214,7 @@ impl Core {
             startup: Mutex::new(StartupInfo::default()),
             events: Mutex::new(None),
             scan_cancel: Mutex::new(None),
+            row_tags: Mutex::new(Vec::new()),
             plan_cancel: Mutex::new(None),
             exec_cancel: Mutex::new(None),
             clean: Mutex::new(None),

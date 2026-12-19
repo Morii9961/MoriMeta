@@ -386,11 +386,7 @@ impl Condition {
 /// The field plans of one file under a Preset: the actions of every enabled rule whose conditions
 /// hold on the original snapshot, the last one per field winning. An empty result means no rule
 /// applies (the file has no change).
-pub fn plan_target(
-    preset: &Preset,
-    t: &Target,
-    shown_path: &str,
-) -> Vec<(&'static str, FieldPlan)> {
+pub fn plan_target(preset: &Preset, t: &Target, shown_path: &str) -> Vec<(String, FieldPlan)> {
     let mut chosen: Vec<(Field, &Action, usize)> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
     let rule_name = |i: usize| {
@@ -421,9 +417,9 @@ pub fn plan_target(
         }
     }
     let ctx = TemplateCtx::from_target(t, shown_path);
-    let mut out: Vec<(&'static str, FieldPlan)> = chosen
+    let mut out: Vec<(String, FieldPlan)> = chosen
         .into_iter()
-        .map(|(f, a, _)| (f.name(), plan_action(a, t, &ctx)))
+        .map(|(f, a, _)| (f.name().to_owned(), plan_action(a, t, &ctx)))
         .collect();
     if let Some((_, first)) = out.first_mut() {
         first.notes.splice(0..0, notes);
@@ -704,6 +700,6 @@ mod tests {
             ]}"#,
         );
         assert!(plan_target(&none, &Target::Embedded(&snap), r"C:\p\a.jpg").is_empty());
-        assert_eq!(merge(vec![]).status, EntryStatus::NoChange);
+        assert_eq!(merge::<&str>(vec![]).status, EntryStatus::NoChange);
     }
 }

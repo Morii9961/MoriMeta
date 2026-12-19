@@ -106,7 +106,7 @@ export function HistoryView() {
               const st = STATUS[o.status] ?? { glyph: '·', cls: 'faint' }
               return (
                 <button key={o.id} className={`journal-entry${sel === o.id ? ' on' : ''}`} onClick={() => setSel(o.id)}>
-                  <span className="mono faint">{new Date(o.created_ms).toLocaleTimeString(lang === 'zh' ? 'zh-CN' : 'en-US', { hour: '2-digit', minute: '2-digit' })}</span>
+                  <span className="mono faint">{new Date(o.created_ms).toLocaleTimeString(lang === 'zh' ? 'zh-CN' : 'en-US', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}</span>
                   <span className={st.cls}>{st.glyph}</span>
                   <span className="ellipsis journal-title">
                     {o.kind === 'undo' ? `↺ ${o.title}` : o.title}
@@ -131,7 +131,7 @@ export function HistoryView() {
               <div className="history-title">
                 <span className={(STATUS[detail.status] ?? { cls: 'faint' }).cls}>{(STATUS[detail.status] ?? { glyph: '·' }).glyph}</span>
                 <span className="strong">{detail.title}</span>
-                <span className="mono faint">{new Date(detail.created_ms).toLocaleString(lang === 'zh' ? 'zh-CN' : 'en-US')}</span>
+                <span className="mono faint">{new Date(detail.created_ms).toLocaleString(lang === 'zh' ? 'zh-CN' : 'en-US', { hourCycle: 'h23' })}</span>
               </div>
               <div className="history-actions">
                 <button className="btn" disabled={!detail.undoable} onClick={() => setDialog('undo')} title={detail.undoable ? undefined : t('history.not_undoable')}>

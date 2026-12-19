@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-use mm_domain::plan::{EntryAction, Plan, PlanEntry, PlanKind};
+use mm_domain::plan::{EntryAction, FileTime, Plan, PlanEntry, PlanKind, TagOp};
 use mm_domain::snapshot::Snapshot;
 use mm_domain::{capture, copyright, creator, gps};
 use mm_store::{FileState, FileUpdate, NewFile, NewOperation, OpStatus, Store};
@@ -1066,7 +1066,27 @@ fn one_file(
     fault(opts, seq, 4)?;
     // 3 produce the temp file
     match entry.action.as_ref() {
+        // only file times change (DECISIONS D-19): the content is the backup, byte for byte
+        Some(EntryAction::Write { ops, .. })
+            if ops.iter().all(|o| matches!(o, TagOp::FileTime { .. })) =>
+        {
+            let mut src = File::open(&f.backup)?;
+            if mm_fs::copy_new_hashing(&mut src, &f.temp)? != h0 {
+                remove_if_exists(&f.temp);
+                return Ok(Outcome::Failed(
+                    "the copy of the file does not match its backup".into(),
+                ));
+            }
+            fault(opts, seq, 5)?;
+        }
         Some(EntryAction::Write { ops, expect }) => {
+            // file times are set by MoriMeta at the commit, never passed to ExifTool
+            let content: Vec<TagOp> = ops
+                .iter()
+                .filter(|o| !matches!(o, TagOp::FileTime { .. }))
+                .cloned()
+                .collect();
+            let ops = &content;
             let out = engine.write(ops, &f.backup, &f.temp);
             // ExifTool reports a failed write only as text; ask the volume whether it is full
             let engine_failed = |why: String| {
@@ -1130,6 +1150,7 @@ fn one_file(
             backup,
             h0: orig_h0,
             h1: orig_h1,
+            ..
         }) => {
             // undo: the current content must still be the post-operation content
             if &h0s != orig_h1 {
@@ -1161,10 +1182,30 @@ fn one_file(
         }
         None => return Ok(Outcome::Failed("plan entry has no action".into())),
     }
-    if opts.preserve_mtime {
-        // D-6 option (SAFETY_MODEL §8.9): the replacement carries the file's modification time
-        // into ReplaceFileW, which keeps the rest (creation time, attributes)
-        let mtime = lock.metadata()?.modified()?;
+    // file times the entry sets (DECISIONS D-19), from a write or set back by an undo
+    let (times, same_content): (&[TagOp], bool) = match entry.action.as_ref() {
+        Some(EntryAction::Write { ops, .. }) => {
+            (ops, ops.iter().all(|o| matches!(o, TagOp::FileTime { .. })))
+        }
+        Some(EntryAction::Restore { times, h0, h1, .. }) => (times, h0 == h1),
+        _ => (&[], false),
+    };
+    let time_of = |which: FileTime| {
+        times.iter().find_map(|o| match o {
+            TagOp::FileTime { which: w, to, .. } if *w == which => Some(*to),
+            _ => None,
+        })
+    };
+    let (set_modified, set_created) = (time_of(FileTime::Modified), time_of(FileTime::Created));
+    // D-6 option (SAFETY_MODEL §8.9): the replacement carries the file's modification time into
+    // ReplaceFileW, which keeps the rest (creation time, attributes); so does a file whose content
+    // does not change, unless its modification time is what is set
+    let mtime = match set_modified {
+        Some(to) => Some(mm_fs::from_filetime(to)),
+        None if opts.preserve_mtime || same_content => Some(lock.metadata()?.modified()?),
+        None => None,
+    };
+    if let Some(mtime) = mtime {
         std::fs::OpenOptions::new()
             .write(true)
             .open(&f.temp)?
@@ -1236,11 +1277,41 @@ fn one_file(
     )?;
     fault(opts, seq, 9)?;
     drop(lock);
+    // ReplaceFileW keeps the creation time of the file it replaces: a new one is set afterwards
+    if let Some(to) = set_created {
+        let set = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&f.path)
+            .and_then(|h| {
+                use std::os::windows::fs::FileTimesExt;
+                h.set_times(std::fs::FileTimes::new().set_created(mm_fs::from_filetime(to)))
+            });
+        if let Err(e) = set {
+            return Ok(Outcome::Attention(format!(
+                "written, but the created time was not set: {e}"
+            )));
+        }
+    }
     // 6 post-check and cleanup
     if hash_opt(&f.path).as_deref() != Some(h1s.as_str()) {
         return Ok(Outcome::Attention(
             "content after commit differs from the verified output".into(),
         ));
+    }
+    if set_modified.is_some() || set_created.is_some() {
+        let m = std::fs::metadata(&f.path)?;
+        let now = (
+            m.modified().ok().and_then(mm_fs::to_filetime),
+            m.created().ok().and_then(mm_fs::to_filetime),
+        );
+        if set_modified.is_some_and(|t| now.0 != Some(t))
+            || set_created.is_some_and(|t| now.1 != Some(t))
+        {
+            return Ok(Outcome::Attention(format!(
+                "written, but the file times are {now:?}, not the planned {:?}",
+                (set_modified, set_created)
+            )));
+        }
     }
     if hash_opt(&f.bak).as_deref() == Some(h0s.as_str()) {
         remove_if_exists(&f.bak);
@@ -1604,6 +1675,21 @@ fn before_matches(entry: &PlanEntry, src: &Snapshot) -> Result<(), VerifyError> 
                 .ok()
                 .flatten()
                 .map(|t| vec![capture::display(&t)]),
+            // file times: the fingerprint, checked under the lock, holds the modification time
+            "file_modified" | "file_created" => continue,
+            // a field picked by its tags (DECISIONS D-19): its first location the file has, read
+            // from the tags this entry writes for it (the first, and the others the file had)
+            tag if tag.contains(':') => {
+                let parts = entry.parts.iter().find(|p| p.field == tag).map(|p| &p.ops);
+                let ops = parts.or(match &entry.action {
+                    Some(EntryAction::Write { ops, .. }) => Some(ops),
+                    _ => None,
+                });
+                ops.into_iter()
+                    .flatten()
+                    .filter(|o| **o != TagOp::UpdateIptcDigest)
+                    .find_map(|o| src.list(mm_domain::plan::read_key(o.tag())))
+            }
             // a field without this check must not be written unchecked
             other => {
                 return Err(VerifyError::Value(format!(
@@ -1626,6 +1712,53 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::Duration;
+
+    #[test]
+    fn a_tag_field_is_checked_against_the_preview() {
+        use mm_domain::plan::{ChangeKind, EntryStatus, Expect, FieldChange, Fingerprint};
+        let entry = PlanEntry {
+            seq: 0,
+            path: r"C:\p\a.jpg".into(),
+            raw: None,
+            fingerprint: Fingerprint {
+                size: 1,
+                file_id: "f".into(),
+                mtime: 0,
+            },
+            status: EntryStatus::Ready,
+            changes: vec![FieldChange {
+                field: "XMP-dc:Description".into(),
+                before: Some(vec!["old".into()]),
+                after: Some(vec!["new".into()]),
+                kind: ChangeKind::Modify,
+            }],
+            // the first location is added; the second, which the file had, is kept in step
+            action: Some(EntryAction::Write {
+                ops: ["XMP-dc:Description", "IFD0:ImageDescription"]
+                    .map(|t| TagOp::Set {
+                        tag: t.into(),
+                        values: vec!["new".into()],
+                    })
+                    .to_vec(),
+                expect: vec![Expect::Matches {
+                    tag: "XMP-dc:Description".into(),
+                    values: vec!["new".into()],
+                }],
+            }),
+            notes: vec![],
+            excluded: false,
+            parts: vec![],
+            excluded_changes: vec![],
+        };
+        let snap = |v: serde_json::Value| Snapshot::from_json(&v);
+        let same = snap(serde_json::json!({"IFD0:ImageDescription": "old"}));
+        assert!(before_matches(&entry, &same).is_ok());
+        let changed = snap(serde_json::json!({"IFD0:ImageDescription": "edited elsewhere"}));
+        assert!(matches!(
+            before_matches(&entry, &changed),
+            Err(VerifyError::ChangedSincePreview(_))
+        ));
+    }
 
     #[test]
     fn volume_gate_caps_concurrency_at_the_volume_limit() {

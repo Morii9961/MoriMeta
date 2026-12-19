@@ -127,11 +127,9 @@ export function PresetsView() {
               ['imported', t('presets.imported_new'), count((p) => p.untrusted)],
             ] as const
           ).map(([k, label, n]) => (
-            <button key={k} className={`kind-row${source === k ? ' on' : ''}`} onClick={() => setSource(k)}>
-              <span />
+            <button key={k} className={`kind-row plain${source === k ? ' on' : ''}`} onClick={() => setSource(k)}>
               <span>{label}</span>
               <span className="mono faint">{n}</span>
-              <span />
             </button>
           ))}
         </div>
@@ -202,7 +200,7 @@ export function PresetsView() {
                 <span className={`tag kind-${kind}`}>
                   {KIND_GLYPH[kind]} {t(`presets.kind_${kind}` as Parameters<typeof t>[0])}
                 </span>
-                <span className="mono faint">{t('presets.rules_n', { n: p.preset.rules.length })}</span>
+                <span className="mono faint">{p.preset.rules.length === 1 ? t('presets.rules_1') : t('presets.rules_n', { n: p.preset.rules.length })}</span>
                 <span className="mono faint">
                   {p.last_used_ms ? new Date(p.last_used_ms).toLocaleDateString(lang === 'zh' ? 'zh-CN' : 'en-US') : '—'}
                 </span>

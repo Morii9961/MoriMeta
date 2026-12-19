@@ -26,7 +26,7 @@ impl SubSec {
     pub fn as_str(&self) -> &str {
         &self.0
     }
-    fn as_nanos(&self) -> u32 {
+    pub fn as_nanos(&self) -> u32 {
         let mut s = self.0.clone();
         while s.len() < 9 {
             s.push('0');
@@ -130,7 +130,7 @@ pub fn parse_offset(s: &str) -> Option<FixedOffset> {
     FixedOffset::east_opt(secs)
 }
 
-fn format_offset(o: FixedOffset) -> String {
+pub fn format_offset(o: FixedOffset) -> String {
     let secs = o.local_minus_utc();
     let sign = if secs < 0 { '-' } else { '+' };
     let a = secs.abs();

@@ -86,6 +86,7 @@ export const api = {
   importDialog: (kind: 'files' | 'folder') => call<void>('import_dialog', { kind }),
   scanCancel: () => call<void>('scan_cancel'),
   rescan: (ids: number[]) => call<void>('rescan', { ids }),
+  setRowTags: (tags: string[]) => call<void>('set_row_tags', { tags }),
   sessionClear: () => call<void>('session_clear'),
   assetDetail: (id: number) => call<AssetDetail>('asset_detail', { id }),
   selectionAggregate: (ids: number[]) => call<FieldAggregate[]>('selection_aggregate', { ids }),
